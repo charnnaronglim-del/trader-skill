@@ -380,6 +380,28 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("--universe", err)
 
+    def test_scanrsi_lists_every_hit_grouped_by_status(self):
+        uni = os.path.join(self.d, "u.txt")
+        with open(uni, "w", encoding="utf-8") as fh:
+            fh.write("SET:PTT|PTT|1\n")
+        code, out, err = run(["scanrsi", "--universe", uni, "--offline", HERE, "--asof", "2009-06",
+                              "--oversold", "40", "--out", self.out])
+        self.assertEqual(code, 0, err)
+        self.assertIn("ENTRY (", out)
+        self.assertIn("SET:PTT", out)
+        self.assertEqual(read(self.out)["hits"][0]["status"], "ENTRY")
+
+    def test_scanrsi_symbols_win_over_the_default_universe(self):
+        code, out, err = run(["scanrsi", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
+                              "--oversold", "40", "--json", "--no-write"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["scanned"], 1)
+
+    def test_scanrsi_without_a_universe_file_is_one_plain_error(self):
+        code, out, err = run(["scanrsi", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])
+        self.assertEqual(code, 1)
+        self.assertIn("run the TradingView screener first", err)
+
 
 if __name__ == "__main__":
     unittest.main()

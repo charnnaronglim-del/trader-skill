@@ -13,7 +13,9 @@ description: >-
   scan", "สแกนรายเดือน", "หาหุ้นกราฟเดือน", "RSI oversold monthly", "RSI ตัดเส้น
   ค่าเฉลี่ยกราฟเดือน", "monthly RSI MACD", "find monthly reversals", "หุ้นทั่วโลก
   oversold", or wants swing or position entries rather than day trades.
-argument-hint: "[scan --universe FILE | scan --symbols A,B | check SYMBOL]"
+  Also use it whenever the user types the one-word command "Scanrsi" (any
+  case, "scanrsi", "Scan RSI"): run the whole workflow and list every match.
+argument-hint: "[Scanrsi | scan --universe FILE | scan --symbols A,B | check SYMBOL]"
 ---
 
 # trader-monthly
@@ -28,6 +30,7 @@ that is an answer, not a bug.
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi                                       # every match, grouped by status
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt   # the normal run
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --symbols NASDAQ:AAPL,SET:PTT,TSE:7203   # a few stocks, no MCP needed
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 30)
@@ -38,7 +41,7 @@ Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
 --confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36`,
 `--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
 (UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
-`--show N`, `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
+`--show N` (0 = all), `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
 ENTRY, ADD or WATCH; 1 when it found none or could not run (one plain line says why).
 
 ## The rule
@@ -68,6 +71,25 @@ counts as finished only once every exchange from UTC-12 eastward has closed it.
 The indicators match TradingView's own `ta.rsi`, `ta.sma` and `ta.macd` (Wilder
 RSI, SMA-seeded EMA) on raw, split-adjusted closes over the full history. On
 SET:PTT the values agree with TradingView's Pine output to six decimals.
+
+## Scanrsi (the one-word command)
+
+When the user types **Scanrsi**, do the whole job without asking anything:
+
+1. Run the screener in step 1 below and write `trader/monthly_universe.txt` (step 2).
+2. Run `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi`. It reads that file,
+   scans every stock in it and prints **every** hit grouped as ENTRY, ADD and
+   WATCH (add `--show-failed` for FAILED too). Nothing is cut off.
+3. If Yahoo is blocked and the bars come back as `failed`, fetch them with
+   `mcp-tv-get-ohlcv` instead (step 5, up to 30 at a time) and run
+   `scanrsi --input trader/monthly_ohlcv`.
+4. Show the user one table per status with every row: symbol, cross month,
+   entry month and price, add month and price, RSI / MA, MACD state. Give the
+   counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
+   so plainly: that is a normal answer for a monthly rule.
+
+`scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
+universe file.
 
 ## The workflow (with the TradingView MCP)
 
