@@ -1,0 +1,3 @@
+- TradingView MCP quota ran out mid-run; golden test reduced to SET:PTT bars (AAPL expected values only), amended in the PRD ledger.
+- TradingView screener exposes no market cap; the universe filter uses AvgValue.Traded_30d (local currency) instead.
+- unittest summary lines make `omc ralph verify` signatures change with test count; feedbackCommands that print only FAIL/ERROR lines would avoid false positives.

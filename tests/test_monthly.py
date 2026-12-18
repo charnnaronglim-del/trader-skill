@@ -1,0 +1,385 @@
+import calendar
+import contextlib
+import datetime
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from _load import FIX, load
+
+m = load("trader-monthly", "monthly")
+HERE = os.path.join(FIX, "trader-monthly")
+PTT = os.path.join(HERE, "tv-SET_PTT-1M.json")
+GOLDEN = os.path.join(HERE, "tv-golden-pine.json")
+NOW = "2026-12-18 12:00"
+
+
+def ts(y, mo, d, h=0, mi=0):
+    return calendar.timegm((y, mo, d, h, mi, 0))
+
+
+def read(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def no_network(*a, **k):
+    raise AssertionError("network touched")
+
+
+m.http_get = no_network
+m.SLEEP = lambda s: None
+
+
+def run(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = m.main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+class Indicators(unittest.TestCase):
+    def test_first_values_land_where_tradingview_puts_them(self):
+        closes = [10 + (i % 7) * 0.5 + i * 0.1 for i in range(60)]
+        r = m.rma_rsi(closes)
+        ma = m.sma(r, 14)
+        line, sig, _ = m.macd(closes)
+        self.assertIsNone(r[13])
+        self.assertIsNotNone(r[14])
+        self.assertIsNone(ma[26])
+        self.assertIsNotNone(ma[27])
+        self.assertIsNone(line[24])
+        self.assertIsNotNone(line[25])
+        self.assertIsNone(sig[32])
+        self.assertIsNotNone(sig[33])
+
+    def test_flat_and_one_way_series(self):
+        self.assertEqual(m.rma_rsi([5.0] * 20)[19], 100.0)
+        self.assertEqual(m.rma_rsi([float(i) for i in range(20)])[19], 100.0)
+        self.assertEqual(m.rma_rsi([float(20 - i) for i in range(20)])[19], 0.0)
+
+    def test_golden_set_ptt_matches_tradingview_pine(self):
+        bars = read(PTT)["bars"]
+        g = read(GOLDEN)["SET:PTT"]
+        c = bars["c"]
+        r = m.rma_rsi(c)
+        ma = m.sma(r, 14)
+        line, sig, _ = m.macd(c)
+        for k, t in enumerate(g["t"]):
+            i = bars["t"].index(t)
+            self.assertAlmostEqual(r[i], g["rsi"][k], delta=1.0)
+            self.assertAlmostEqual(ma[i], g["ma"][k], delta=1.0)
+            self.assertAlmostEqual(line[i], g["macd"][k], delta=max(0.02 * abs(g["macd"][k]), 0.05))
+            self.assertAlmostEqual(sig[i], g["signal"][k], delta=max(0.02 * abs(g["signal"][k]), 0.05))
+            # in practice the match is exact to many decimals
+            self.assertAlmostEqual(r[i], g["rsi"][k], places=6)
+
+
+class Months(unittest.TestCase):
+    def labels(self, stamps, **kw):
+        bars = [{"t": t, "c": 1.0} for t in stamps]
+        return [x["month"] for x in m.bucket_months(bars, asof="2099-01", **kw)]
+
+    def test_set_bars_stamped_on_the_prior_utc_day(self):
+        # Bangkok midnight on the 1st is 17:00Z the day before
+        self.assertEqual(self.labels([ts(2026, 10, 31, 17), ts(2026, 11, 30, 17)]), ["2026-11", "2026-12"])
+
+    def test_london_summer_time_and_winter(self):
+        self.assertEqual(self.labels([ts(2024, 6, 30, 23), ts(2024, 12, 1, 0)]), ["2024-07", "2024-12"])
+
+    def test_us_bars(self):
+        self.assertEqual(self.labels([ts(2024, 3, 1, 5), ts(2024, 4, 1, 4)]), ["2024-03", "2024-04"])
+
+    def test_tradingview_session_open_stamps(self):
+        bars = read(PTT)["bars"]
+        self.assertEqual(m.month_of(bars["t"][0]), "2001-12")      # 2001-12-03 02:55Z
+        self.assertEqual(m.month_of(1796135400), "2026-12")        # AAPL 2026-12-01 14:30Z
+
+    def test_duplicate_month_fails_loudly(self):
+        with self.assertRaises(m.MonthlyError):
+            self.labels([ts(2024, 3, 1, 5), ts(2024, 3, 15, 5)])
+
+    def test_month_end_clock(self):
+        jan = [{"t": ts(2026, 12, 1, 5), "c": 1.0}, {"t": ts(2027, 1, 1, 5), "c": 2.0}]
+        late_jan = datetime.datetime(2027, 1, 31, 13, 0)
+        early_feb = datetime.datetime(2027, 2, 1, 13, 0)
+        self.assertEqual([x["month"] for x in m.bucket_months(jan, now_utc=late_jan)], ["2026-12"])
+        self.assertEqual([x["month"] for x in m.bucket_months(jan, now_utc=early_feb)], ["2026-12", "2027-01"])
+
+    def test_asof_cuts_the_open_month(self):
+        bars = [{"t": ts(2026, 10, 1, 5), "c": 1.0}, {"t": ts(2026, 11, 1, 5), "c": 2.0}]
+        self.assertEqual([x["month"] for x in m.bucket_months(bars, asof="2026-11")], ["2026-10"])
+
+
+class Table(unittest.TestCase):
+    """The decision table on hand-built series: 40 months, L = 39."""
+
+    def setUp(self):
+        self.n = 40
+        self.lab = ["M%02d" % i for i in range(self.n)]
+        self.closes = [100.0 + i for i in range(self.n)]
+        self.r = [45.0] * self.n
+        self.ma = [50.0] * self.n
+        self.line = [-1.0] * self.n
+        self.sig = [0.0] * self.n
+        self.hist = [-1.0] * self.n
+
+    def cross(self, t, oversold_at, after=55.0):
+        self.r[oversold_at] = 25.0
+        self.r[t - 1] = 45.0
+        for i in range(t, self.n):
+            self.r[i] = after
+
+    def macd_cross(self, at):
+        for i in range(at, self.n):
+            self.line[i] = 1.0
+            self.hist[i] = 1.0
+
+    def go(self, n=None, **params):
+        n = n or self.n
+        p = dict(m.DEFAULTS)
+        p.update(params)
+        hit = m.evaluate([], {}, "SET:TEST", "SET")
+        return m.decide(hit, self.lab[:n], self.closes[:n], self.r[:n], self.ma[:n],
+                        self.line[:n], self.sig[:n], self.hist[:n], p)
+
+    def test_row1_short_history_goes_to_failed(self):
+        months = [{"month": "2020-%02d" % (i + 1), "close": 1.0} for i in range(10)]
+        hit = m.evaluate(months)
+        self.assertIsNone(hit["status"])
+        self.assertIn("short history", hit["reason"])
+
+    def test_row2_none_when_nothing_happens(self):
+        self.assertEqual(self.go()["status"], "NONE")
+
+    def test_row2_watch_oversold_and_near_the_average(self):
+        self.r[36] = 25.0
+        self.r[39] = 47.0
+        hit = self.go()
+        self.assertEqual(hit["status"], "WATCH")
+        self.assertEqual(hit["oversold_month"], "M36")
+
+    def test_row2_watch_macd_early_only(self):
+        self.r[36] = 25.0
+        self.r[39] = 40.0
+        self.hist[37], self.hist[38], self.hist[39] = -3.0, -2.0, -1.0
+        hit = self.go()
+        self.assertEqual(hit["status"], "WATCH")
+        self.assertEqual(hit["macd_state"], "early")
+
+    def test_row2_cross_older_than_max_age_is_none(self):
+        self.cross(30, 25, after=60.0)
+        self.assertEqual(self.go()["status"], "NONE")
+
+    def test_row3_failed(self):
+        self.cross(35, 32)
+        self.macd_cross(35)
+        for i in range(37, self.n):
+            self.r[i] = 48.0
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["cross_month"], hit["fail_month"]), ("FAILED", "M35", "M37"))
+
+    def test_a_new_cross_after_a_failure_takes_over(self):
+        self.cross(35, 32)
+        self.macd_cross(35)
+        self.r[37] = 48.0                    # fails, then crosses again at 38 (oversold M32 still in the window)
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["cross_month"]), ("WATCH", "M38"))
+
+    def test_row3_failed_after_add_reports_both(self):
+        self.cross(34, 30, after=60.0)
+        self.macd_cross(34)
+        self.r[36] = 52.0
+        self.r[38] = 45.0
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["add_month"], hit["fail_month"]), ("FAILED", "M36", "M38"))
+
+    def test_row4_watch_awaiting_macd(self):
+        self.cross(38, 33)
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["reason"], hit["cross_month"]), ("WATCH", "awaiting MACD", "M38"))
+
+    def test_row5_cross_without_macd_is_none(self):
+        self.cross(35, 32)
+        self.assertEqual(self.go()["status"], "NONE")
+
+    def test_row5_macd_cross_before_the_window_does_not_count(self):
+        self.cross(35, 32)
+        self.macd_cross(30)
+        self.assertEqual(self.go()["status"], "NONE")
+
+    def test_row6_add_after_a_real_pullback(self):
+        self.cross(35, 32, after=55.0)
+        self.macd_cross(36)
+        self.r[36], self.r[37], self.r[38], self.r[39] = 58.0, 56.0, 52.0, 57.0
+        hit = self.go()
+        self.assertEqual(hit["status"], "ADD")
+        self.assertEqual((hit["entry_month"], hit["entry_price"]), ("M36", 136.0))
+        self.assertEqual((hit["add_month"], hit["add_price"]), ("M38", 138.0))
+
+    def test_no_add_without_a_pullback(self):
+        self.cross(35, 32, after=51.0)       # a small gap that never pulls back
+        self.macd_cross(35)
+        self.assertEqual(self.go()["status"], "ENTRY")
+
+    def test_row7_entry(self):
+        self.cross(35, 32, after=60.0)
+        self.macd_cross(35)
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["macd_state"], hit["entry_month"], hit["entry_price"]),
+                         ("ENTRY", "confirmed", "M35", 135.0))
+
+    def test_entry_waits_for_a_later_macd(self):
+        self.cross(35, 32, after=60.0)
+        self.macd_cross(37)
+        hit = self.go()
+        self.assertEqual((hit["cross_month"], hit["entry_month"], hit["entry_price"]), ("M35", "M37", 137.0))
+
+    def test_early_macd_confirms(self):
+        self.cross(35, 32, after=60.0)
+        self.hist[33], self.hist[34], self.hist[35] = -3.0, -2.0, -1.0
+        hit = self.go()
+        self.assertEqual((hit["status"], hit["macd_state"]), ("ENTRY", "early"))
+
+    def test_newest_qualifying_cross_wins(self):
+        self.r[30] = 25.0
+        self.r[32], self.r[33], self.r[34], self.r[35] = 45.0, 55.0, 45.0, 45.0
+        for i in range(36, self.n):
+            self.r[i] = 60.0
+        self.macd_cross(36)
+        hit = self.go()
+        self.assertEqual((hit["cross_month"], hit["status"]), ("M36", "ENTRY"))
+
+    def test_no_look_ahead(self):
+        # cross at L-1 with no MACD yet: WATCH, and nothing points past L
+        self.n = 41
+        self._extend_to_41()
+        self.cross(38, 33)
+        self.macd_cross(40)
+        at_l = self.go(n=40)
+        self.assertEqual((at_l["status"], at_l["reason"]), ("WATCH", "awaiting MACD"))
+        self.assertIsNone(at_l["entry_month"])
+        later = self.go(n=41)
+        self.assertEqual((later["status"], later["entry_month"]), ("ENTRY", "M40"))
+        for hit, last in ((at_l, "M39"), (later, "M40")):
+            self.assertEqual(self.lab[hit["bars"] - 1], last)
+            for k in ("cross_month", "entry_month", "add_month", "fail_month"):
+                if hit[k] is not None:
+                    self.assertLessEqual(hit[k], last)
+
+    def _extend_to_41(self):
+        self.lab.append("M40")
+        for name, v in (("closes", 140.0), ("r", 45.0), ("ma", 50.0), ("line", -1.0), ("sig", 0.0), ("hist", -1.0)):
+            getattr(self, name).append(v)
+
+    def test_hit_has_every_field(self):
+        self.cross(35, 32, after=60.0)
+        self.macd_cross(35)
+        hit = self.go()
+        for k in ("symbol", "exchange", "status", "reason", "cross_month", "entry_month", "entry_price", "add_month",
+                  "add_price", "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi", "bars"):
+            self.assertIn(k, hit)
+
+
+class Data(unittest.TestCase):
+    def test_yahoo_symbols(self):
+        self.assertEqual(m.to_yahoo("SET:PTT"), "PTT.BK")
+        self.assertEqual(m.to_yahoo("HKEX:700"), "0700.HK")
+        self.assertEqual(m.to_yahoo("NYSE:BRK.B"), "BRK-B")
+        self.assertEqual(m.to_yahoo("NASDAQ:AAPL"), "AAPL")
+        self.assertEqual(m.to_yahoo("TSE:7203"), "7203.T")
+        self.assertIsNone(m.to_yahoo("FOO:BAR"))
+
+    def test_unmapped_exchange_fails_without_network(self):
+        with self.assertRaisesRegex(m.MonthlyError, "no Yahoo mapping"):
+            m.load_bars("FOO:BAR")
+
+    def test_yahoo_chart_parser_uses_raw_close(self):
+        doc = {"chart": {"result": [{"timestamp": [1, 2, 3], "indicators": {
+            "quote": [{"close": [10.0, None, 12.0]}], "adjclose": [{"adjclose": [9.0, 9.5, 11.0]}]}}]}}
+        self.assertEqual(m.bars_from_yahoo(doc), [{"t": 1, "c": 10.0}, {"t": 3, "c": 12.0}])
+
+    def test_tradingview_rows_and_columns(self):
+        rows = {"bars": [{"t": 1, "o": 1, "h": 1, "l": 1, "c": 5.0, "v": 1}]}
+        cols = {"bars": {"t": [1], "c": [5.0]}}
+        self.assertEqual(m.bars_from_tv(rows), [{"t": 1, "c": 5.0}])
+        self.assertEqual(m.bars_from_tv(cols), [{"t": 1, "c": 5.0}])
+
+    def test_universe_file_and_limit(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "u.txt")
+        with open(path, "w") as fh:
+            fh.write("# from the screener\nNASDAQ:NFLX|Netflix|2419934859\n\nSET:PTT|PTT|1\nnasdaq:nflx|dup|1\nTSE:7203|Toyota|1\n")
+        self.assertEqual(m.read_universe(path), ["NASDAQ:NFLX", "SET:PTT", "TSE:7203"])
+        self.assertEqual(m.read_universe(path, limit=2), ["NASDAQ:NFLX", "SET:PTT"])
+
+    def test_input_dir_reads_tradingview_files_and_caps_at_30(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        shutil.copy(PTT, d)
+        data = m.read_input_dir(d)
+        self.assertEqual(list(data), ["SET:PTT"])
+        self.assertEqual(len(data["SET:PTT"]), 301)
+        for i in range(30):
+            with open(os.path.join(d, "x%02d.json" % i), "w") as fh:
+                fh.write("[]")
+        with self.assertRaisesRegex(m.MonthlyError, "at most 30"):
+            m.read_input_dir(d)
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
+        self.out = os.path.join(self.d, "w.json")
+
+    def test_scan_offline_entry_exits_0_and_writes_json(self):
+        code, out, err = run(["scan", "--symbols", "SET:PTT,NASDAQ:AAPL", "--offline", HERE, "--asof", "2009-06",
+                              "--oversold", "40", "--out", self.out])
+        self.assertEqual(code, 0, err)
+        doc = read(self.out)
+        for k in ("mode", "as_of", "params", "scanned", "failed", "counts", "hits"):
+            self.assertIn(k, doc)
+        self.assertEqual(doc["scanned"], 2)
+        self.assertEqual(doc["failed"], [{"symbol": "NASDAQ:AAPL", "reason": "no offline file"}])
+        hit = doc["hits"][0]
+        self.assertEqual((hit["status"], hit["cross_month"], hit["entry_price"]), ("ENTRY", "2009-05", 22.0))
+        self.assertIn("ENTRY", out)
+
+    def test_scan_with_nothing_found_exits_1(self):
+        code, out, err = run(["scan", "--symbols", "SET:PTT", "--offline", HERE, "--now", NOW, "--no-write"])
+        self.assertEqual(code, 1)
+        self.assertIn("no ENTRY, ADD or WATCH", err)
+
+    def test_short_history_goes_to_failed(self):
+        code, out, err = run(["scan", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2003-06",
+                              "--json", "--no-write"])
+        doc = json.loads(out)
+        self.assertIn("short history", doc["failed"][0]["reason"])
+
+    def test_scan_input_dir(self):
+        shutil.copy(PTT, self.d)
+        code, out, err = run(["scan", "--input", self.d, "--asof", "2009-06", "--oversold", "40", "--json", "--no-write"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["hits"][0]["symbol"], "SET:PTT")
+
+    def test_check_prints_twelve_months(self):
+        code, out, err = run(["check", "SET:PTT", "--offline", HERE, "--now", NOW, "--json"])
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(len(doc["rows"]), 12)
+        self.assertEqual(doc["rows"][-1]["month"], "2026-11")
+        self.assertEqual(doc["rows"][-1]["rsi"], 55.89)
+
+    def test_missing_source_is_one_plain_error(self):
+        code, out, err = run(["scan", "--no-write"])
+        self.assertEqual(code, 1)
+        self.assertIn("--universe", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
