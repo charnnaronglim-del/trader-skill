@@ -39,6 +39,7 @@ HALF_DAY = 12 * 3600
 EPOCH = datetime.datetime(1970, 1, 1)
 MAX_INPUT = 30      # saved TradingView files per --input scan
 DEFAULT_OUT = "trader/monthly_watchlist.json"
+DEFAULT_UNIVERSE = "trader/monthly_universe.txt"
 NOTE = "A scan is a list of charts that match a rule, not a list of stocks to buy."
 ORDER = ["ENTRY", "ADD", "WATCH", "FAILED", "NONE"]
 
@@ -484,10 +485,13 @@ def gather(args):
     if args.input:
         data = read_input_dir(args.input)
         return list(data.items())
-    if args.universe:
-        syms = read_universe(args.universe, args.limit)
-    elif args.symbols:
+    if args.symbols:
         syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()][:args.limit or None]
+    elif args.universe:
+        if not os.path.isfile(args.universe):
+            raise MonthlyError("no universe file %s: run the TradingView screener first and save it there"
+                               % args.universe)
+        syms = read_universe(args.universe, args.limit)
     else:
         raise MonthlyError("give --universe FILE, --symbols A,B or --input DIR")
     out = []
@@ -523,15 +527,41 @@ def cmd_scan(args):
     else:
         print("Monthly scan, completed months before %s: scanned %d, failed %d | %s"
               % (doc["as_of"], len(pairs), len(failed), ", ".join("%s %d" % (k, counts[k]) for k in ORDER)))
-        for h in shown[:args.show]:
-            print("%-7s %-16s cross %-7s entry %-7s @ %-9s add %-7s RSI %s / MA %s  MACD %s  %s" % (
-                h["status"], h["symbol"], fmt(h["cross_month"]), fmt(h["entry_month"]), fmt(h["entry_price"]),
-                fmt(h["add_month"]), fmt(h["rsi"]), fmt(h["rsi_ma"]), fmt(h["macd_state"]), h["reason"]))
+        if args.cmd == "scanrsi":
+            print_grouped(shown)
+        else:
+            print_rows(shown[:args.show or None])
         print(NOTE)
     if not any(counts[k] for k in ("ENTRY", "ADD", "WATCH")):
         sys.stderr.write("monthly.py: no ENTRY, ADD or WATCH in %d stocks\n" % len(pairs))
         return 1
     return 0
+
+
+def print_rows(rows):
+    for h in rows:
+        print("%-7s %-16s cross %-7s entry %-7s @ %-9s add %-7s RSI %s / MA %s  MACD %s  %s" % (
+            h["status"], h["symbol"], fmt(h["cross_month"]), fmt(h["entry_month"]), fmt(h["entry_price"]),
+            fmt(h["add_month"]), fmt(h["rsi"]), fmt(h["rsi_ma"]), fmt(h["macd_state"]), h["reason"]))
+
+
+LABEL = {"ENTRY": "ENTRY (จุดเข้าซื้อ)", "ADD": "ADD (ซื้อเพิ่มหลัง Retest)", "WATCH": "WATCH (เฝ้าดู)",
+         "FAILED": "FAILED (หลุดเส้นค่าเฉลี่ย)"}
+
+
+def print_grouped(shown):
+    """Every hit, grouped by status, for the one-word Scanrsi command."""
+    for status in ORDER:
+        group = [h for h in shown if h["status"] == status]
+        if not group:
+            continue
+        print("\n%s: %d" % (LABEL.get(status, status), len(group)))
+        print("  %-18s %-8s %-8s %10s %-8s %10s %6s %6s  %s" % (
+            "symbol", "cross", "entry", "price", "add", "add price", "RSI", "MA", "MACD"))
+        for h in group:
+            print("  %-18s %-8s %-8s %10s %-8s %10s %6s %6s  %s" % (
+                h["symbol"], fmt(h["cross_month"]), fmt(h["entry_month"]), fmt(h["entry_price"]),
+                fmt(h["add_month"]), fmt(h["add_price"]), fmt(h["rsi"]), fmt(h["rsi_ma"]), fmt(h["macd_state"])))
 
 
 def cmd_check(args):
@@ -577,16 +607,20 @@ def build_parser():
         p.add_argument("--offline", help="folder of saved tv-EX_TICKER-1M.json / yahoo-SYM-1mo.json files")
         p.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("scan")
-    common(s)
-    s.add_argument("--universe")
-    s.add_argument("--symbols")
-    s.add_argument("--input")
-    s.add_argument("--limit", type=int, default=300)
-    s.add_argument("--out", default=DEFAULT_OUT)
-    s.add_argument("--no-write", action="store_true")
-    s.add_argument("--show", type=int, default=50)
-    s.add_argument("--show-failed", action="store_true")
+    def scan_args(p, universe, show):
+        common(p)
+        p.add_argument("--universe", default=universe)
+        p.add_argument("--symbols")
+        p.add_argument("--input")
+        p.add_argument("--limit", type=int, default=300)
+        p.add_argument("--out", default=DEFAULT_OUT)
+        p.add_argument("--no-write", action="store_true")
+        p.add_argument("--show", type=int, default=show, help="rows to print, 0 = all")
+        p.add_argument("--show-failed", action="store_true")
+
+    scan_args(sub.add_parser("scan"), None, 50)
+    # one word: every match from the screener universe, grouped by status
+    scan_args(sub.add_parser("scanrsi"), DEFAULT_UNIVERSE, 0)
 
     c = sub.add_parser("check")
     common(c)
@@ -598,7 +632,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        if args.cmd == "scan":
+        if args.cmd in ("scan", "scanrsi"):
             return cmd_scan(args)
         if args.cmd == "check":
             return cmd_check(args)

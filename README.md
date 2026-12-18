@@ -143,6 +143,7 @@ python3 trader-alerts/alerts.py check                                  # rings w
 python3 trader-analyst/facts.py TSLA                                   # quarters, growth, EPS
 python3 trader-pelosi/ptr.py index --member pelosi                     # her PTRs this year
 python3 trader-monthly/monthly.py scan --symbols NASDAQ:AAPL,SET:PTT    # monthly RSI/MACD reversals, any market
+python3 trader-monthly/monthly.py scanrsi                              # Scanrsi: every match from the screener universe
 ```
 
 ```bash
