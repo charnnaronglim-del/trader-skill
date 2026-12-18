@@ -1,0 +1,2 @@
+- 2026-12-18 BLOCKED US-005 (live MCP scan): TradingView MCP daily quota exceeded (TOOL_QUOTA_EXCEEDED) and Yahoo query1/query2 rejected by the sandbox proxy (HTTP 403). Reopen: run the SKILL.md workflow on the user's machine or after the quota resets.
+- 2026-12-18 GATE: `omc ralph verify` exits 1 on unittest progress/summary lines that changed because tests were added; the only failing test is the baseline test_entry still_busy. Baseline not re-recorded.

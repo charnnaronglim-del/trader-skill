@@ -1,0 +1,613 @@
+#!/usr/bin/env python3
+"""Monthly Screener for trader-monthly: oversold monthly RSI turning up, confirmed by MACD.
+Standard library only, Python 3.8+.
+
+Usage:
+  monthly.py scan --universe trader/monthly_universe.txt      # EXCHANGE:TICKER|name|value lines (from the TradingView screener)
+  monthly.py scan --symbols NASDAQ:AAPL,SET:PTT               # Yahoo monthly bars, no MCP needed
+  monthly.py scan --input trader/monthly_ohlcv                # saved TradingView get-ohlcv files (max 30)
+  monthly.py check SET:PTT                                    # last 12 months of RSI/MA/MACD for one stock
+
+The rule, on completed monthly bars only:
+  1. RSI(14) closed below 30 in the cross month or the 6 months before it.
+  2. RSI crosses up through its average, SMA(RSI, 14).
+  3. MACD(12,26,9) confirms within 2 months either side: a MACD/signal cross (confirmed),
+     or a negative histogram rising two months in a row (early).
+  ENTRY at the close of the later of the cross month and the MACD month.
+  ADD when RSI pulls back toward its average and closes 0 to 3 points above it.
+  FAILED when RSI closes back below its average.
+
+A scan is a list of charts that match a rule, not a list of stocks to buy.
+"""
+
+import argparse
+import datetime
+import gzip
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+UA = "Mozilla/5.0 (compatible; day-trader-skill/2.0; +https://github.com/Jakeschincariol/day-trader-skill)"
+YAHOO_HOSTS = ("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com")
+PAUSE = 0.3         # seconds between Yahoo requests
+BACKOFF = 5.0       # seconds before the one retry after a 429
+SLEEP = time.sleep  # tests swap this out
+HALF_DAY = 12 * 3600
+EPOCH = datetime.datetime(1970, 1, 1)
+MAX_INPUT = 30      # saved TradingView files per --input scan
+DEFAULT_OUT = "trader/monthly_watchlist.json"
+NOTE = "A scan is a list of charts that match a rule, not a list of stocks to buy."
+ORDER = ["ENTRY", "ADD", "WATCH", "FAILED", "NONE"]
+
+DEFAULTS = {
+    "rsi": 14, "rsi_ma": 14, "oversold": 30.0, "lookback": 6,
+    "macd_fast": 12, "macd_slow": 26, "macd_signal": 9,
+    "confirm_window": 2, "retest_tol": 3.0, "max_age": 6, "watch_gap": 5.0, "min_history": 36,
+}
+
+# TradingView exchange -> Yahoo suffix. US listings take no suffix.
+YAHOO_SUFFIX = {
+    "NASDAQ": "", "NYSE": "", "AMEX": "", "NYSEARCA": "", "NYSE ARCA": "", "CBOE": "", "OTC": "",
+    "SET": ".BK", "MAI": ".BK", "TSE": ".T", "HKEX": ".HK", "SSE": ".SS", "SZSE": ".SZ",
+    "NSE": ".NS", "BSE": ".BO", "SGX": ".SI", "TWSE": ".TW", "TPEX": ".TWO", "KRX": ".KS",
+    "KOSDAQ": ".KQ", "ASX": ".AX", "LSE": ".L", "XETR": ".DE", "FWB": ".F", "EURONEXT": ".PA",
+    "SIX": ".SW", "MIL": ".MI", "BME": ".MC", "OMXSTO": ".ST", "OMXCOP": ".CO", "OMXHEX": ".HE",
+    "OSL": ".OL", "TSX": ".TO", "IDX": ".JK", "MYX": ".KL", "PSE": ".PS", "HOSE": ".VN",
+}
+US = ("NASDAQ", "NYSE", "AMEX", "NYSEARCA", "NYSE ARCA", "CBOE", "OTC")
+
+
+class MonthlyError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- indicators
+
+def rma_rsi(closes, n=14):
+    """Wilder RSI as TradingView ta.rsi: averages seeded with the SMA of the first n
+    changes, then RMA. First value at index n, None before."""
+    out = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    ups, downs = [], []
+    for i in range(1, n + 1):
+        d = closes[i] - closes[i - 1]
+        ups.append(max(d, 0.0))
+        downs.append(max(-d, 0.0))
+    au, ad = sum(ups) / n, sum(downs) / n
+
+    def value(u, d):
+        if d == 0:
+            return 100.0  # as Pine's ta.rsi: no down moves -> 100, even on a flat series
+        return 100.0 - 100.0 / (1.0 + u / d)
+    out[n] = value(au, ad)
+    for i in range(n + 1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        au = (au * (n - 1) + max(d, 0.0)) / n
+        ad = (ad * (n - 1) + max(-d, 0.0)) / n
+        out[i] = value(au, ad)
+    return out
+
+
+def sma(xs, n):
+    """Simple average of the last n values; None until n values in a row exist."""
+    out = [None] * len(xs)
+    for i in range(len(xs)):
+        win = xs[i - n + 1:i + 1] if i + 1 >= n else []
+        if len(win) == n and all(v is not None for v in win):
+            out[i] = sum(win) / float(n)
+    return out
+
+
+def ema(xs, n):
+    """EMA that skips leading None and seeds with the SMA of the first n valid values."""
+    out = [None] * len(xs)
+    start = next((i for i, v in enumerate(xs) if v is not None), None)
+    if start is None or len(xs) - start < n:
+        return out
+    seed_end = start + n - 1
+    prev = sum(xs[start:seed_end + 1]) / float(n)
+    out[seed_end] = prev
+    alpha = 2.0 / (n + 1)
+    for i in range(seed_end + 1, len(xs)):
+        prev = alpha * xs[i] + (1 - alpha) * prev
+        out[i] = prev
+    return out
+
+
+def macd(closes, fast=12, slow=26, signal=9):
+    f, s = ema(closes, fast), ema(closes, slow)
+    line = [a - b if a is not None and b is not None else None for a, b in zip(f, s)]
+    sig = ema(line, signal)
+    hist = [a - b if a is not None and b is not None else None for a, b in zip(line, sig)]
+    return line, sig, hist
+
+
+# ---------------------------------------------------------------- months
+
+def month_of(ts):
+    """Calendar month of a monthly bar. Bars are stamped near local midnight (Yahoo) or at the
+    first session open (TradingView) of the month's first day, anywhere from UTC-12 to UTC+12,
+    so adding 12 hours always lands inside the right month, whatever daylight saving does."""
+    d = EPOCH + datetime.timedelta(seconds=int(ts) + HALF_DAY)
+    return "%04d-%02d" % (d.year, d.month)
+
+
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def current_month(now_utc):
+    """The month still trading somewhere: a month counts as finished only once every
+    exchange from UTC-12 eastward has closed it (now minus 12 hours)."""
+    d = now_utc - datetime.timedelta(seconds=HALF_DAY)
+    return "%04d-%02d" % (d.year, d.month)
+
+
+def bucket_months(bars, asof=None, now_utc=None):
+    """[{t, c}] -> [{month, close}] of completed months, oldest first. A bar whose month is the
+    current one (or later) is dropped. Two bars in one month raise MonthlyError."""
+    cut = asof or current_month(now_utc or utc_now())
+    out, seen = [], set()
+    for b in sorted(bars, key=lambda x: x["t"]):
+        if b.get("c") is None:
+            continue
+        m = month_of(b["t"])
+        if m in seen:
+            raise MonthlyError("duplicate month %s" % m)
+        seen.add(m)
+        if m >= cut:
+            continue
+        out.append({"month": m, "close": float(b["c"])})
+    return out
+
+
+# ---------------------------------------------------------------- signal
+
+def _num(x):
+    return None if x is None else round(x, 2)
+
+
+def evaluate(months, params=None, symbol="", exchange=""):
+    """Completed monthly bars [{month, close}] -> one status dict (decision table, first match wins)."""
+    p = dict(DEFAULTS)
+    p.update(params or {})
+    hit = {k: None for k in ("cross_month", "entry_month", "entry_price", "add_month", "add_price",
+                             "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi")}
+    hit.update({"symbol": symbol, "exchange": exchange, "status": None, "reason": "", "bars": len(months)})
+    # row 1: too short
+    if len(months) < p["min_history"]:
+        hit["reason"] = "short history (%d months, need %d)" % (len(months), p["min_history"])
+        return hit
+
+    closes = [m["close"] for m in months]
+    r = rma_rsi(closes, p["rsi"])
+    ma = sma(r, p["rsi_ma"])
+    line, sig, hist = macd(closes, p["macd_fast"], p["macd_slow"], p["macd_signal"])
+    return decide(hit, [m["month"] for m in months], closes, r, ma, line, sig, hist, p)
+
+
+def decide(hit, lab, closes, r, ma, line, sig, hist, p):
+    """The decision table on precomputed series (all the same length, oldest first)."""
+    L = len(closes) - 1
+    hit["bars"] = len(closes)
+    N, W, os_ = p["lookback"], p["confirm_window"], p["oversold"]
+    hit["rsi"], hit["rsi_ma"] = _num(r[L]), _num(ma[L])
+
+    def ok(*vals):
+        return all(v is not None for v in vals)
+
+    def oversold_window(end):
+        idx = [i for i in range(max(0, end - N), end + 1) if r[i] is not None]
+        low = [i for i in idx if r[i] < os_]
+        mn = min((r[i] for i in idx), default=None)
+        return (low[-1] if low else None), mn
+
+    def confirmed(m):
+        return m >= 1 and ok(line[m], sig[m], line[m - 1], sig[m - 1]) and line[m] > sig[m] and line[m - 1] <= sig[m - 1]
+
+    def early(m):
+        return m >= 2 and ok(hist[m], hist[m - 1], hist[m - 2]) and hist[m] < 0 and hist[m] > hist[m - 1] > hist[m - 2]
+
+    # the newest qualifying cross
+    t = None
+    for i in range(L, 0, -1):
+        if not ok(r[i], ma[i], r[i - 1], ma[i - 1]):
+            break
+        if r[i] > ma[i] and r[i - 1] <= ma[i - 1] and oversold_window(i)[0] is not None:
+            t = i
+            break
+
+    # row 2: no qualifying cross within max_age
+    if t is None or t < L - p["max_age"] + 1:
+        low_i, mn = oversold_window(L)
+        hit["min_rsi"] = _num(mn)
+        hit["oversold_month"] = lab[low_i] if low_i is not None else None
+        near = ok(r[L], ma[L]) and 0 < ma[L] - r[L] <= p["watch_gap"]
+        if low_i is not None and (near or early(L)):
+            hit["status"] = "WATCH"
+            hit["reason"] = "oversold, RSI %s its average" % ("near" if near else "below, MACD turning up under")
+            hit["macd_state"] = "early" if early(L) else None
+        else:
+            hit["status"] = "NONE"
+        return hit
+
+    low_i, mn = oversold_window(t)
+    hit["cross_month"], hit["oversold_month"], hit["min_rsi"] = lab[t], lab[low_i], _num(mn)
+
+    c, state = None, None
+    rng = range(max(1, t - W), min(t + W, L) + 1)
+    for m in rng:
+        if confirmed(m):
+            c, state = m, "confirmed"
+            break
+    if c is None:
+        for m in rng:
+            if early(m):
+                c, state = m, "early"
+                break
+    hit["macd_state"] = state
+
+    f = next((i for i in range(t + 1, L + 1) if r[i] < ma[i]), None)
+    add = None
+    if c is not None:
+        e = max(t, c)
+        hit["entry_month"], hit["entry_price"] = lab[e], _num(closes[e])
+        stop = f if f is not None else L + 1
+        for u in range(e + 1, stop):
+            gap = r[u] - ma[u]
+            if r[u] < r[u - 1] and 0 <= gap <= p["retest_tol"]:
+                add = u
+                break
+        if add is not None:
+            hit["add_month"], hit["add_price"] = lab[add], _num(closes[add])
+
+    if f is not None:                                   # row 3
+        hit["status"], hit["fail_month"] = "FAILED", lab[f]
+        hit["reason"] = "RSI closed back under its average in %s" % lab[f]
+    elif c is None and t + W > L:                       # row 4
+        hit["status"], hit["reason"] = "WATCH", "awaiting MACD"
+    elif c is None:                                     # row 5
+        hit["status"], hit["reason"] = "NONE", "RSI crossed, MACD never confirmed"
+    elif add is not None:                               # row 6
+        hit["status"], hit["reason"] = "ADD", "retest held in %s" % lab[add]
+    else:                                               # row 7
+        hit["status"], hit["reason"] = "ENTRY", "RSI cross %s, MACD %s" % (lab[t], state)
+    return hit
+
+
+def table(months, params=None, last=12):
+    """Rows of month, close, RSI, MA, MACD, signal, hist for `check`."""
+    p = dict(DEFAULTS)
+    p.update(params or {})
+    closes = [m["close"] for m in months]
+    r = rma_rsi(closes, p["rsi"])
+    ma = sma(r, p["rsi_ma"])
+    line, sig, hist = macd(closes, p["macd_fast"], p["macd_slow"], p["macd_signal"])
+    rows = []
+    for i in range(max(0, len(months) - last), len(months)):
+        rows.append({"month": months[i]["month"], "close": _num(closes[i]), "rsi": _num(r[i]), "rsi_ma": _num(ma[i]),
+                     "macd": _num(line[i]), "signal": _num(sig[i]), "hist": _num(hist[i])})
+    return rows
+
+
+# ---------------------------------------------------------------- data
+
+def split_symbol(sym):
+    sym = sym.strip().upper()
+    if ":" not in sym:
+        return "NASDAQ", sym
+    ex, tk = sym.split(":", 1)
+    return ex, tk
+
+
+def to_yahoo(sym):
+    """NASDAQ:AAPL -> AAPL, SET:PTT -> PTT.BK, HKEX:700 -> 0700.HK. None when unmapped."""
+    ex, tk = split_symbol(sym)
+    if ex not in YAHOO_SUFFIX:
+        return None
+    if ex in US:
+        return tk.replace(".", "-")
+    if ex == "HKEX" and tk.isdigit():
+        tk = tk.zfill(4)
+    return tk + YAHOO_SUFFIX[ex]
+
+
+def http_get(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def yahoo_get(path):
+    """query2 first, query1 on a 429 or 5xx, one more round after BACKOFF if a 429 was seen."""
+    last = "no answer"
+    for attempt in (0, 1):
+        saw_429 = False
+        for host in YAHOO_HOSTS:
+            try:
+                return http_get(host + path)
+            except urllib.error.HTTPError as e:
+                last = "HTTP %d" % e.code
+                e.close()
+                if e.code == 429:
+                    saw_429 = True
+                    continue
+                if e.code >= 500:
+                    continue
+                raise MonthlyError("Yahoo answered %s" % last)
+            except (urllib.error.URLError, OSError) as e:
+                last = str(getattr(e, "reason", e))
+                continue
+        if attempt == 0 and saw_429:
+            SLEEP(BACKOFF)
+            continue
+        break
+    raise MonthlyError("Yahoo answered %s" % last)
+
+
+def bars_from_yahoo(doc):
+    """Yahoo v8 chart JSON -> [{t, c}] (raw close, not adjclose)."""
+    res = ((doc.get("chart") or {}).get("result") or [None])[0]
+    if not res:
+        err = (doc.get("chart") or {}).get("error") or {}
+        raise MonthlyError("Yahoo: %s" % (err.get("description") or "no data"))
+    t = res.get("timestamp") or []
+    q = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
+    c = q.get("close") or []
+    return [{"t": a, "c": b} for a, b in zip(t, c) if b is not None]
+
+
+def bars_from_tv(doc):
+    """TradingView MCP get-ohlcv JSON (columns or rows), or a bare list of rows -> [{t, c}]."""
+    bars = doc.get("bars") if isinstance(doc, dict) else doc
+    if isinstance(bars, dict):
+        t = bars.get("t") or bars.get("time") or []
+        c = bars.get("c") or bars.get("close") or []
+        return [{"t": a, "c": b} for a, b in zip(t, c) if b is not None]
+    out = []
+    for row in bars or []:
+        t = row.get("t", row.get("time", row.get("timestamp")))
+        c = row.get("c", row.get("close"))
+        if t is not None and c is not None:
+            out.append({"t": t, "c": c})
+    return out
+
+
+def read_json(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def fixture_names(sym):
+    ex, tk = split_symbol(sym)
+    names = ["tv-%s_%s-1M.json" % (ex, tk)]
+    y = to_yahoo(sym)
+    if y:
+        names.append("yahoo-%s-1mo.json" % y)
+    return names
+
+
+def load_bars(sym, offline=None):
+    """Bars for one TradingView symbol: from --offline files, else Yahoo monthly (range=max)."""
+    if offline:
+        for name in fixture_names(sym):
+            for cand in (os.path.join(offline, name), os.path.join(offline, name + ".gz")):
+                if os.path.isfile(cand):
+                    doc = read_json(cand)
+                    return bars_from_tv(doc) if name.startswith("tv-") else bars_from_yahoo(doc)
+        raise MonthlyError("no offline file")
+    y = to_yahoo(sym)
+    if y is None:
+        raise MonthlyError("no Yahoo mapping")
+    text = yahoo_get("/v8/finance/chart/%s?range=max&interval=1mo" % y)
+    SLEEP(PAUSE)
+    return bars_from_yahoo(json.loads(text))
+
+
+def read_universe(path, limit=None):
+    """EXCHANGE:TICKER|name|value lines -> [symbol]. Blank and # lines are skipped."""
+    out = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            sym = line.split("|", 1)[0].strip().upper()
+            if sym and sym not in out:
+                out.append(sym)
+    return out[:limit] if limit else out
+
+
+def read_input_dir(path):
+    """A folder of saved TradingView get-ohlcv files -> {symbol: bars}. At most MAX_INPUT files."""
+    files = sorted(f for f in os.listdir(path) if f.endswith((".json", ".json.gz")))
+    if len(files) > MAX_INPUT:
+        raise MonthlyError("--input holds %d files; the TradingView re-check mode takes at most %d"
+                           % (len(files), MAX_INPUT))
+    out = {}
+    for f in files:
+        doc = read_json(os.path.join(path, f))
+        sym = doc.get("symbol") if isinstance(doc, dict) else None
+        if not sym:
+            stem = f.split(".json")[0]
+            stem = stem[3:] if stem.startswith("tv-") else stem
+            stem = stem[:-3] if stem.endswith("-1M") else stem
+            sym = stem.replace("_", ":", 1)
+        out[sym.upper()] = bars_from_tv(doc)
+    return out
+
+
+# ---------------------------------------------------------------- CLI
+
+def params_from(args):
+    fast, slow, sig = (int(x) for x in args.macd.split(","))
+    return {"rsi": args.rsi, "rsi_ma": args.rsi_ma, "oversold": args.oversold, "lookback": args.lookback,
+            "macd_fast": fast, "macd_slow": slow, "macd_signal": sig, "confirm_window": args.confirm_window,
+            "retest_tol": args.retest_tol, "max_age": args.max_age, "watch_gap": args.watch_gap,
+            "min_history": args.min_history}
+
+
+def parse_now(text):
+    if not text:
+        return utc_now()
+    return datetime.datetime.strptime(text, "%Y-%m-%d %H:%M")
+
+
+def run_scan(symbols_bars, params, asof, now_utc):
+    """{symbol: bars or MonthlyError} -> (hits, failed)."""
+    hits, failed = [], []
+    for sym, bars in symbols_bars:
+        if isinstance(bars, Exception):
+            failed.append({"symbol": sym, "reason": str(bars)})
+            continue
+        try:
+            months = bucket_months(bars, asof, now_utc)
+        except MonthlyError as e:
+            failed.append({"symbol": sym, "reason": str(e)})
+            continue
+        ex, _ = split_symbol(sym)
+        hit = evaluate(months, params, sym, ex)
+        if hit["status"] is None:
+            failed.append({"symbol": sym, "reason": hit["reason"]})
+        else:
+            hits.append(hit)
+    hits.sort(key=lambda h: (ORDER.index(h["status"]), h["symbol"]))
+    return hits, failed
+
+
+def gather(args):
+    if args.input:
+        data = read_input_dir(args.input)
+        return list(data.items())
+    if args.universe:
+        syms = read_universe(args.universe, args.limit)
+    elif args.symbols:
+        syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()][:args.limit or None]
+    else:
+        raise MonthlyError("give --universe FILE, --symbols A,B or --input DIR")
+    out = []
+    for s in syms:
+        try:
+            out.append((s, load_bars(s, args.offline)))
+        except (MonthlyError, ValueError) as e:
+            out.append((s, MonthlyError(str(e))))
+    return out
+
+
+def fmt(v):
+    return "-" if v is None else str(v)
+
+
+def cmd_scan(args):
+    params = params_from(args)
+    now = parse_now(args.now)
+    pairs = gather(args)
+    hits, failed = run_scan(pairs, params, args.asof, now)
+    counts = {k: sum(1 for h in hits if h["status"] == k) for k in ORDER}
+    shown = [h for h in hits if h["status"] in ("ENTRY", "ADD", "WATCH") or (args.show_failed and h["status"] == "FAILED")]
+    doc = {"mode": "monthly", "as_of": args.asof or current_month(now), "params": params,
+           "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "note": NOTE}
+    if not args.no_write:
+        d = os.path.dirname(args.out)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=1)
+    if args.json:
+        print(json.dumps(doc, indent=1))
+    else:
+        print("Monthly scan, completed months before %s: scanned %d, failed %d | %s"
+              % (doc["as_of"], len(pairs), len(failed), ", ".join("%s %d" % (k, counts[k]) for k in ORDER)))
+        for h in shown[:args.show]:
+            print("%-7s %-16s cross %-7s entry %-7s @ %-9s add %-7s RSI %s / MA %s  MACD %s  %s" % (
+                h["status"], h["symbol"], fmt(h["cross_month"]), fmt(h["entry_month"]), fmt(h["entry_price"]),
+                fmt(h["add_month"]), fmt(h["rsi"]), fmt(h["rsi_ma"]), fmt(h["macd_state"]), h["reason"]))
+        print(NOTE)
+    if not any(counts[k] for k in ("ENTRY", "ADD", "WATCH")):
+        sys.stderr.write("monthly.py: no ENTRY, ADD or WATCH in %d stocks\n" % len(pairs))
+        return 1
+    return 0
+
+
+def cmd_check(args):
+    params = params_from(args)
+    now = parse_now(args.now)
+    sym = args.symbol.upper()
+    if args.input:
+        bars = bars_from_tv(read_json(args.input))
+    else:
+        bars = load_bars(sym, args.offline)
+    months = bucket_months(bars, args.asof, now)
+    hit = evaluate(months, params, sym, split_symbol(sym)[0])
+    rows = table(months, params)
+    if args.json:
+        print(json.dumps({"symbol": sym, "rows": rows, "result": hit}, indent=1))
+    else:
+        print("%s, %d completed months" % (sym, len(months)))
+        print("%-8s %10s %7s %7s %9s %9s %9s" % ("month", "close", "RSI", "RSI-MA", "MACD", "signal", "hist"))
+        for row in rows:
+            print("%-8s %10s %7s %7s %9s %9s %9s" % (row["month"], fmt(row["close"]), fmt(row["rsi"]), fmt(row["rsi_ma"]),
+                                                  fmt(row["macd"]), fmt(row["signal"]), fmt(row["hist"])))
+        print("status %s: %s" % (hit["status"] or "-", hit["reason"]))
+    return 0
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(description="Monthly RSI/MACD reversal screener (trader-monthly).")
+    sub = ap.add_subparsers(dest="cmd")
+
+    def common(p):
+        p.add_argument("--rsi", type=int, default=DEFAULTS["rsi"])
+        p.add_argument("--rsi-ma", type=int, default=DEFAULTS["rsi_ma"])
+        p.add_argument("--oversold", type=float, default=DEFAULTS["oversold"])
+        p.add_argument("--lookback", type=int, default=DEFAULTS["lookback"])
+        p.add_argument("--macd", default="12,26,9")
+        p.add_argument("--confirm-window", type=int, default=DEFAULTS["confirm_window"])
+        p.add_argument("--retest-tol", type=float, default=DEFAULTS["retest_tol"])
+        p.add_argument("--max-age", type=int, default=DEFAULTS["max_age"])
+        p.add_argument("--watch-gap", type=float, default=DEFAULTS["watch_gap"])
+        p.add_argument("--min-history", type=int, default=DEFAULTS["min_history"])
+        p.add_argument("--asof", help="YYYY-MM: use only months before this one")
+        p.add_argument("--now", help="pin the clock, UTC 'YYYY-MM-DD HH:MM'")
+        p.add_argument("--offline", help="folder of saved tv-EX_TICKER-1M.json / yahoo-SYM-1mo.json files")
+        p.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("scan")
+    common(s)
+    s.add_argument("--universe")
+    s.add_argument("--symbols")
+    s.add_argument("--input")
+    s.add_argument("--limit", type=int, default=300)
+    s.add_argument("--out", default=DEFAULT_OUT)
+    s.add_argument("--no-write", action="store_true")
+    s.add_argument("--show", type=int, default=50)
+    s.add_argument("--show-failed", action="store_true")
+
+    c = sub.add_parser("check")
+    common(c)
+    c.add_argument("symbol")
+    c.add_argument("--input", help="one saved TradingView get-ohlcv file")
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        if args.cmd == "scan":
+            return cmd_scan(args)
+        if args.cmd == "check":
+            return cmd_check(args)
+        build_parser().print_help()
+        return 1
+    except (MonthlyError, OSError, ValueError) as e:
+        sys.stderr.write("monthly.py: %s\n" % e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

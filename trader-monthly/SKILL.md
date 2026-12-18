@@ -1,0 +1,125 @@
+---
+name: trader-monthly
+description: >-
+  Monthly Screener. Finds stocks worldwide whose monthly RSI(14) was oversold
+  (under 30) and has just crossed back up through its own average (SMA of RSI,
+  14), with MACD(12,26,9) turning up as the confirmation. Uses the TradingView
+  MCP screener to pick the universe (US, Thailand, Japan, Hong Kong, China,
+  Europe, India, Singapore, Taiwan, Korea, Australia), pulls full monthly
+  history and computes the signals in plain Python on completed months only.
+  Reports ENTRY (RSI cross confirmed by MACD), ADD (a retest of the RSI
+  average that held), WATCH, and FAILED (RSI closed back under its average),
+  then writes trader/monthly_watchlist.json. Use when the user says "monthly
+  scan", "สแกนรายเดือน", "หาหุ้นกราฟเดือน", "RSI oversold monthly", "RSI ตัดเส้น
+  ค่าเฉลี่ยกราฟเดือน", "monthly RSI MACD", "find monthly reversals", "หุ้นทั่วโลก
+  oversold", or wants swing or position entries rather than day trades.
+argument-hint: "[scan --universe FILE | scan --symbols A,B | check SYMBOL]"
+---
+
+# trader-monthly
+
+The Monthly Screener looks for one slow setup on the monthly chart: a stock
+that got oversold, and whose momentum has turned back up. It reads monthly
+bars, waits for each month to close, and lists the charts that match the rule.
+A scan is a list of charts that match a rule, not a list of stocks to buy.
+Monthly signals are rare and slow: a scan of 300 stocks often finds none, and
+that is an answer, not a bug.
+
+`${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt   # the normal run
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --symbols NASDAQ:AAPL,SET:PTT,TSE:7203   # a few stocks, no MCP needed
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 30)
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" check SET:PTT                                  # 12 months of RSI / MA / MACD
+```
+
+Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
+--confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36`,
+`--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
+(UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
+`--show N`, `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
+ENTRY, ADD or WATCH; 1 when it found none or could not run (one plain line says why).
+
+## The rule
+
+All on completed monthly bars. The month still trading is never used: a month
+counts as finished only once every exchange from UTC-12 eastward has closed it.
+
+1. **Oversold.** RSI(14) closed under 30 in the cross month or the 6 months before.
+2. **RSI cross.** RSI closes above its average (SMA of RSI, 14) after closing at or under it the month before.
+3. **MACD confirms** within 2 months either side of the cross: the MACD line
+   crosses above its signal line (`confirmed`), or the histogram is negative
+   but rose two months in a row (`early`). A MACD cross older than that does not count.
+4. **ENTRY** at the close of the later of the cross month and the MACD month,
+   so the entry price is one that existed at the time.
+5. **ADD** (the retest) after the entry: RSI dips from the month before and
+   closes 0 to 3 points above its average. The second buy point.
+6. **FAILED** when any later month closes with RSI under its average.
+
+| status | meaning |
+| --- | --- |
+| `ENTRY` | RSI cross confirmed by MACD, no retest yet |
+| `ADD` | the retest held: RSI pulled back to its average and stayed above |
+| `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up, or RSI crossed and MACD has not had its 2 months yet |
+| `FAILED` | RSI closed back under its average after the cross |
+| `NONE` | nothing, or a cross older than 6 months, or a cross MACD never confirmed |
+
+The indicators match TradingView's own `ta.rsi`, `ta.sma` and `ta.macd` (Wilder
+RSI, SMA-seeded EMA) on raw, split-adjusted closes over the full history. On
+SET:PTT the values agree with TradingView's Pine output to six decimals.
+
+## The workflow (with the TradingView MCP)
+
+1. **Universe.** Call the TradingView MCP `mcp-tv-run-screener` with
+   `market: "global"`, filters `{"type": "stock", "is_primary": true,
+   "typespecs": {"has": ["common"]}, "market": ["america", "thailand", "japan",
+   "hongkong", "china", "germany", "uk", "france", "india", "singapore",
+   "taiwan", "korea", "australia"], "RSI|1M": [null, 45],
+   "AvgValue.Traded_30d": [MIN, null]}`, columns `["name", "exchange",
+   "RSI|1M", "AvgValue.Traded_30d", "currency"]`, sorted by
+   `AvgValue.Traded_30d` descending, `limit` up to 300. Market cap is not
+   available in this screener, so traded value stands in for size; it is in
+   each stock's own currency, so run one call per currency group when a fair
+   cut-off matters (for example USD 5,000,000 a day). `RSI|1M < 45` keeps
+   stocks that were oversold recently even after a bounce. Check names with
+   `mcp-tv-get-screener-columns` if a filter is rejected.
+2. **Write the universe file** `trader/monthly_universe.txt`, one
+   `EXCHANGE:TICKER|name|traded_value` a line, in screener order. This is the
+   only data that passes through the chat.
+3. **Scan.** `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt`.
+   Python fetches the monthly bars from Yahoo (`range=max`, 0.3 s between
+   requests) and computes everything. Symbols Yahoo cannot map are listed
+   under `failed`, never guessed.
+4. **Report** the ENTRY, ADD and WATCH rows: exchange, status, cross month,
+   entry month and price, add month and price, RSI and its average, MACD state.
+5. **Re-check** up to 30 hits on TradingView's own bars when it matters:
+   `mcp-tv-get-ohlcv` (interval `1M`, the largest count) saved to
+   `trader/monthly_ohlcv/EXCHANGE_TICKER.json`, then `scan --input trader/monthly_ohlcv`.
+6. **Watchlist.** Add the hits to a TradingView watchlist only when the user says yes.
+
+Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo directly.
+
+## What it reads and writes
+
+| file | what |
+| --- | --- |
+| `trader/monthly_universe.txt` | written by Claude from the screener, read by `scan --universe` |
+| `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
+| `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` |
+
+It never touches `trader/watchlist.json`, so the day-trading skills are unaffected.
+
+## How to talk about it
+
+- Say "matched the monthly rule", never "a buy" or "a winner".
+- Give the month and the price of every signal, and say the data source.
+- Monthly bars move slowly: a signal stays valid for months, and so does a mistake.
+- Never print a P&L, a return or a profit figure, and never promise the setup works.
+
+## Safety
+
+- Education and tooling, not financial advice. A match is a rules check, not a recommendation.
+- It never places, sizes or checks an order. Nothing is bought until the user says yes, and orders
+  go only through trader-broker with its own checks.
+- Yahoo and TradingView data are free, unofficial and can lag or be revised.
