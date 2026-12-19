@@ -13,7 +13,9 @@ description: >-
   scan", "สแกนรายเดือน", "หาหุ้นกราฟเดือน", "RSI oversold monthly", "RSI ตัดเส้น
   ค่าเฉลี่ยกราฟเดือน", "monthly RSI MACD", "find monthly reversals", "หุ้นทั่วโลก
   oversold", or wants swing or position entries rather than day trades.
-argument-hint: "[scan --universe FILE | scan --symbols A,B | check SYMBOL]"
+  Also use it whenever the user types the one-word command "Scanrsi" (any
+  case, "scanrsi", "Scan RSI"): run the whole workflow and list every match.
+argument-hint: "[Scanrsi | scan --universe FILE | scan --symbols A,B | check SYMBOL]"
 ---
 
 # trader-monthly
@@ -28,6 +30,7 @@ that is an answer, not a bug.
 `${CLAUDE_SKILL_DIR}` below is this skill's folder (where this SKILL.md lives).
 
 ```bash
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi                                       # every match, grouped by status
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt   # the normal run
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --symbols NASDAQ:AAPL,SET:PTT,TSE:7203   # a few stocks, no MCP needed
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 30)
@@ -38,7 +41,7 @@ Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
 --confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36`,
 `--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
 (UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
-`--show N`, `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
+`--show N` (0 = all), `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
 ENTRY, ADD or WATCH; 1 when it found none or could not run (one plain line says why).
 
 ## The rule
@@ -69,6 +72,41 @@ The indicators match TradingView's own `ta.rsi`, `ta.sma` and `ta.macd` (Wilder
 RSI, SMA-seeded EMA) on raw, split-adjusted closes over the full history. On
 SET:PTT the values agree with TradingView's Pine output to six decimals.
 
+## Scanrsi (the one-word command)
+
+When the user types **Scanrsi**, do the whole job without asking anything:
+
+1. Run the screener in step 1 below and write `trader/monthly_universe.txt` (step 2).
+2. Run `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi`. It reads that file,
+   scans every stock in it and prints **every** hit grouped as ENTRY, ADD and
+   WATCH (add `--show-failed` for FAILED too). Nothing is cut off.
+3. If Yahoo is blocked and the bars come back as `failed`, fetch them with
+   `mcp-tv-get-ohlcv` instead (step 5, up to 30 at a time) and run
+   `scanrsi --input trader/monthly_ohlcv`.
+4. Show the user one table per status with every row: symbol, cross month,
+   entry month and price, add month and price, RSI / MA, MACD state. Give the
+   counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
+   so plainly: that is a normal answer for a monthly rule.
+5. Keep the results on `main` at once, whatever branch you work on: commit
+   only `trader/monthly_universe.txt`, `trader/monthly_watchlist.json` and
+   `trader/monthly_ohlcv/` (if it exists) straight to `main`, never code with
+   them, as `scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)`:
+
+   ```bash
+   W=$(mktemp -d) && git fetch -q origin main && git worktree add -q "$W" origin/main
+   mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json "$W/trader/"
+   [ -d trader/monthly_ohlcv ] && cp -r trader/monthly_ohlcv "$W/trader/"
+   git -C "$W" add trader && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
+   git worktree remove --force "$W"
+   ```
+
+   Skip the commit when nothing changed. If the push is rejected because
+   `main` moved, fetch and repeat once; if it fails again, say so in one
+   line. Do this after every scan, `scan` included, not only Scanrsi.
+
+`scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
+universe file.
+
 ## The workflow (with the TradingView MCP)
 
 1. **Universe.** Call the TradingView MCP `mcp-tv-run-screener` with
@@ -97,6 +135,7 @@ SET:PTT the values agree with TradingView's Pine output to six decimals.
    `mcp-tv-get-ohlcv` (interval `1M`, the largest count) saved to
    `trader/monthly_ohlcv/EXCHANGE_TICKER.json`, then `scan --input trader/monthly_ohlcv`.
 6. **Watchlist.** Add the hits to a TradingView watchlist only when the user says yes.
+7. **Commit** the files in `trader/` as in step 5 of Scanrsi above.
 
 Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo directly.
 
@@ -107,6 +146,8 @@ Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo dir
 | `trader/monthly_universe.txt` | written by Claude from the screener, read by `scan --universe` |
 | `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
 | `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` |
+
+All three are committed straight to `main` after each scan, so past scans stay on GitHub.
 
 It never touches `trader/watchlist.json`, so the day-trading skills are unaffected.
 
