@@ -1,0 +1,29 @@
+{
+ "mode": "monthly",
+ "as_of": "2026-12",
+ "params": {
+  "rsi": 14,
+  "rsi_ma": 14,
+  "oversold": 30.0,
+  "lookback": 6,
+  "macd_fast": 12,
+  "macd_slow": 26,
+  "macd_signal": 9,
+  "confirm_window": 2,
+  "retest_tol": 3.0,
+  "max_age": 6,
+  "watch_gap": 5.0,
+  "min_history": 36
+ },
+ "scanned": 3,
+ "failed": [],
+ "counts": {
+  "ENTRY": 0,
+  "ADD": 0,
+  "WATCH": 0,
+  "FAILED": 0,
+  "NONE": 3
+ },
+ "hits": [],
+ "note": "A scan is a list of charts that match a rule, not a list of stocks to buy."
+}
