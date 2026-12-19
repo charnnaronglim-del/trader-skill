@@ -87,12 +87,22 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    entry month and price, add month and price, RSI / MA, MACD state. Give the
    counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
    so plainly: that is a normal answer for a monthly rule.
-5. Keep the results in git: stage `trader/monthly_universe.txt`,
-   `trader/monthly_watchlist.json` and `trader/monthly_ohlcv/` (if it exists),
-   commit them as `scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)` and push
-   to the branch you are on. Commit only those files, never code with them.
-   Skip the commit when nothing changed, and say in one line when the push
-   fails. Do this after every scan, `scan` included, not only Scanrsi.
+5. Keep the results on `main` at once, whatever branch you work on: commit
+   only `trader/monthly_universe.txt`, `trader/monthly_watchlist.json` and
+   `trader/monthly_ohlcv/` (if it exists) straight to `main`, never code with
+   them, as `scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)`:
+
+   ```bash
+   W=$(mktemp -d) && git fetch -q origin main && git worktree add -q "$W" origin/main
+   mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json "$W/trader/"
+   [ -d trader/monthly_ohlcv ] && cp -r trader/monthly_ohlcv "$W/trader/"
+   git -C "$W" add trader && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
+   git worktree remove --force "$W"
+   ```
+
+   Skip the commit when nothing changed. If the push is rejected because
+   `main` moved, fetch and repeat once; if it fails again, say so in one
+   line. Do this after every scan, `scan` included, not only Scanrsi.
 
 `scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
 universe file.
@@ -137,7 +147,7 @@ Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo dir
 | `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
 | `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` |
 
-All three are committed to git after each scan, so past scans stay on GitHub.
+All three are committed straight to `main` after each scan, so past scans stay on GitHub.
 
 It never touches `trader/watchlist.json`, so the day-trading skills are unaffected.
 
