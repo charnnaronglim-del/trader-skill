@@ -95,8 +95,8 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    ```bash
    W=$(mktemp -d) && git fetch -q origin main && git worktree add -q "$W" origin/main
    mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json "$W/trader/"
-   [ -d trader/monthly_ohlcv ] && cp -r trader/monthly_ohlcv "$W/trader/"
-   git -C "$W" add trader && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
+   [ -d trader/monthly_ohlcv ] && mkdir -p "$W/trader/monthly_ohlcv" && cp trader/monthly_ohlcv/*.json "$W/trader/monthly_ohlcv/"
+   git -C "$W" add trader/monthly_universe.txt trader/monthly_watchlist.json trader/monthly_ohlcv/*.json && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
    git worktree remove --force "$W"
    ```
 
