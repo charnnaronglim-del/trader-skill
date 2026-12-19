@@ -87,6 +87,12 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    entry month and price, add month and price, RSI / MA, MACD state. Give the
    counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
    so plainly: that is a normal answer for a monthly rule.
+5. Keep the results in git: stage `trader/monthly_universe.txt`,
+   `trader/monthly_watchlist.json` and `trader/monthly_ohlcv/` (if it exists),
+   commit them as `scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)` and push
+   to the branch you are on. Commit only those files, never code with them.
+   Skip the commit when nothing changed, and say in one line when the push
+   fails. Do this after every scan, `scan` included, not only Scanrsi.
 
 `scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
 universe file.
@@ -119,6 +125,7 @@ universe file.
    `mcp-tv-get-ohlcv` (interval `1M`, the largest count) saved to
    `trader/monthly_ohlcv/EXCHANGE_TICKER.json`, then `scan --input trader/monthly_ohlcv`.
 6. **Watchlist.** Add the hits to a TradingView watchlist only when the user says yes.
+7. **Commit** the files in `trader/` as in step 5 of Scanrsi above.
 
 Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo directly.
 
@@ -129,6 +136,8 @@ Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo dir
 | `trader/monthly_universe.txt` | written by Claude from the screener, read by `scan --universe` |
 | `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
 | `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` |
+
+All three are committed to git after each scan, so past scans stay on GitHub.
 
 It never touches `trader/watchlist.json`, so the day-trading skills are unaffected.
 
