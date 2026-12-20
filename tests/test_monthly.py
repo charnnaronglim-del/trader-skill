@@ -314,8 +314,22 @@ class Data(unittest.TestCase):
         path = os.path.join(d, "u.txt")
         with open(path, "w") as fh:
             fh.write("# from the screener\nNASDAQ:NFLX|Netflix|2419934859\n\nSET:PTT|PTT|1\nnasdaq:nflx|dup|1\nTSE:7203|Toyota|1\n")
-        self.assertEqual(m.read_universe(path), ["NASDAQ:NFLX", "SET:PTT", "TSE:7203"])
-        self.assertEqual(m.read_universe(path, limit=2), ["NASDAQ:NFLX", "SET:PTT"])
+        self.assertEqual(m.read_universe(path), ["SET:PTT", "NASDAQ:NFLX", "TSE:7203"])
+        self.assertEqual(m.read_universe(path, limit=2), ["SET:PTT", "NASDAQ:NFLX"])
+
+    def test_market_priority_is_thailand_us_hong_kong_then_the_rest(self):
+        syms = ["TSE:7203", "HKEX:700", "NYSE:KO", "MAI:AU", "NASDAQ:AAPL", "SET:PTT", "KRX:005930"]
+        self.assertEqual(sorted(syms, key=m.market_rank),
+                         ["MAI:AU", "SET:PTT", "NYSE:KO", "NASDAQ:AAPL", "HKEX:700", "TSE:7203", "KRX:005930"])
+
+    def test_hits_list_thai_stocks_first_within_a_status(self):
+        bars = m.bars_from_tv(read(PTT))
+        params = dict(m.DEFAULTS, oversold=40)
+        pairs = [(sym, bars) for sym in ("HKEX:700", "NASDAQ:AAPL", "SET:PTT")]
+        hits, failed = m.run_scan(pairs, params, "2009-06", None)
+        self.assertEqual(failed, [])
+        self.assertEqual([(h["status"], h["symbol"]) for h in hits],
+                         [("ENTRY", "SET:PTT"), ("ENTRY", "NASDAQ:AAPL"), ("ENTRY", "HKEX:700")])
 
     def test_input_dir_reads_tradingview_files_and_caps_at_30(self):
         d = tempfile.mkdtemp()
