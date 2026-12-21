@@ -4,8 +4,9 @@ description: >-
   Monthly Screener. Finds stocks worldwide whose monthly RSI(14) was oversold
   (under 30) and has just crossed back up through its own average (SMA of RSI,
   14), with MACD(12,26,9) turning up as the confirmation. Uses the TradingView
-  MCP screener to pick the universe (US, Thailand, Japan, Hong Kong, China,
-  Europe, India, Singapore, Taiwan, Korea, Australia), pulls full monthly
+  MCP screener to pick the universe (Thailand first, then the US and Hong
+  Kong; Japan, China, Europe, India, Singapore, Taiwan, Korea and Australia
+  on request), pulls full monthly
   history and computes the signals in plain Python on completed months only.
   Reports ENTRY (RSI cross confirmed by MACD), ADD (a retest of the RSI
   average that held), WATCH, and FAILED (RSI closed back under its average),
@@ -95,8 +96,8 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    ```bash
    W=$(mktemp -d) && git fetch -q origin main && git worktree add -q "$W" origin/main
    mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json "$W/trader/"
-   [ -d trader/monthly_ohlcv ] && cp -r trader/monthly_ohlcv "$W/trader/"
-   git -C "$W" add trader && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
+   [ -d trader/monthly_ohlcv ] && mkdir -p "$W/trader/monthly_ohlcv" && cp trader/monthly_ohlcv/*.json "$W/trader/monthly_ohlcv/"
+   git -C "$W" add trader/monthly_universe.txt trader/monthly_watchlist.json trader/monthly_ohlcv/*.json && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
    git worktree remove --force "$W"
    ```
 
@@ -109,21 +110,27 @@ universe file.
 
 ## The workflow (with the TradingView MCP)
 
-1. **Universe.** Call the TradingView MCP `mcp-tv-run-screener` with
-   `market: "global"`, filters `{"type": "stock", "is_primary": true,
-   "typespecs": {"has": ["common"]}, "market": ["america", "thailand", "japan",
-   "hongkong", "china", "germany", "uk", "france", "india", "singapore",
-   "taiwan", "korea", "australia"], "RSI|1M": [null, 45],
+1. **Universe, in market priority.** The user trades Thailand most easily,
+   then the US, then Hong Kong, so screen those three first, one
+   `mcp-tv-run-screener` call each, in this order: `market: "thailand"`, then
+   `"america"`, then `"hongkong"`. Filters `{"type": "stock", "is_primary": true,
+   "typespecs": {"has": ["common"]}, "RSI|1M": [null, 45],
    "AvgValue.Traded_30d": [MIN, null]}`, columns `["name", "exchange",
    "RSI|1M", "AvgValue.Traded_30d", "currency"]`, sorted by
-   `AvgValue.Traded_30d` descending, `limit` up to 300. Market cap is not
-   available in this screener, so traded value stands in for size; it is in
-   each stock's own currency, so run one call per currency group when a fair
-   cut-off matters (for example USD 5,000,000 a day). `RSI|1M < 45` keeps
-   stocks that were oversold recently even after a bounce. Check names with
+   `AvgValue.Traded_30d` descending, `limit` about 100 each. Traded value is in
+   each market's own currency, so set MIN per call (for example THB 20,000,000,
+   USD 5,000,000, HKD 40,000,000 a day). Only when the user asks for more
+   markets, add one `market: "global"` call with `"market": ["japan", "china",
+   "germany", "uk", "france", "india", "singapore", "taiwan", "korea",
+   "australia"]` after the three. Market cap is not available in this
+   screener, so traded value stands in for size. `RSI|1M < 45` keeps stocks
+   that were oversold recently even after a bounce. Check names with
    `mcp-tv-get-screener-columns` if a filter is rejected.
 2. **Write the universe file** `trader/monthly_universe.txt`, one
-   `EXCHANGE:TICKER|name|traded_value` a line, in screener order. This is the
+   `EXCHANGE:TICKER|name|traded_value` a line: Thailand first, then US, then
+   Hong Kong, then the rest. `monthly.py` keeps that order itself (SET/MAI,
+   US, HKEX, others), so `--limit` cuts the other markets first and each
+   status table lists Thai stocks on top. This is the
    only data that passes through the chat.
 3. **Scan.** `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt`.
    Python fetches the monthly bars from Yahoo (`range=max`, 0.3 s between

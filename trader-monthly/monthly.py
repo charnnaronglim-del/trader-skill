@@ -59,6 +59,17 @@ YAHOO_SUFFIX = {
     "OSL": ".OL", "TSX": ".TO", "IDX": ".JK", "MYX": ".KL", "PSE": ".PS", "HOSE": ".VN",
 }
 US = ("NASDAQ", "NYSE", "AMEX", "NYSEARCA", "NYSE ARCA", "CBOE", "OTC")
+# The user trades Thailand most easily, then the US, then Hong Kong; everything else after.
+PRIORITY = (("SET", "MAI"), US, ("HKEX",))
+
+
+def market_rank(symbol):
+    """0 Thailand, 1 US, 2 Hong Kong, 3 any other market."""
+    ex = symbol.split(":", 1)[0].upper() if ":" in symbol else ""
+    for i, group in enumerate(PRIORITY):
+        if ex in group:
+            return i
+    return len(PRIORITY)
 
 
 class MonthlyError(Exception):
@@ -421,6 +432,7 @@ def read_universe(path, limit=None):
             sym = line.split("|", 1)[0].strip().upper()
             if sym and sym not in out:
                 out.append(sym)
+    out.sort(key=market_rank)  # stable: Thailand, US, Hong Kong first, file order kept inside each
     return out[:limit] if limit else out
 
 
@@ -477,7 +489,7 @@ def run_scan(symbols_bars, params, asof, now_utc):
             failed.append({"symbol": sym, "reason": hit["reason"]})
         else:
             hits.append(hit)
-    hits.sort(key=lambda h: (ORDER.index(h["status"]), h["symbol"]))
+    hits.sort(key=lambda h: (ORDER.index(h["status"]), market_rank(h["symbol"]), h["symbol"]))
     return hits, failed
 
 
