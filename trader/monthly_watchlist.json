@@ -15,15 +15,70 @@
   "watch_gap": 5.0,
   "min_history": 36
  },
- "scanned": 3,
+ "scanned": 7,
  "failed": [],
  "counts": {
   "ENTRY": 0,
-  "ADD": 0,
-  "WATCH": 0,
-  "FAILED": 0,
-  "NONE": 3
+  "ADD": 1,
+  "WATCH": 1,
+  "FAILED": 1,
+  "NONE": 4
  },
- "hits": [],
+ "hits": [
+  {
+   "cross_month": "2026-07",
+   "entry_month": "2026-08",
+   "entry_price": 1.01,
+   "add_month": "2026-09",
+   "add_price": 0.92,
+   "fail_month": null,
+   "rsi": 33.6,
+   "rsi_ma": 32.69,
+   "macd_state": "confirmed",
+   "oversold_month": "2026-01",
+   "min_rsi": 28.47,
+   "symbol": "SET:VGI",
+   "exchange": "SET",
+   "status": "ADD",
+   "reason": "retest held in 2026-09",
+   "bars": 100
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 29.74,
+   "rsi_ma": 33.2,
+   "macd_state": "early",
+   "oversold_month": "2026-11",
+   "min_rsi": 27.23,
+   "symbol": "NYSE:NKE",
+   "exchange": "NYSE",
+   "status": "WATCH",
+   "reason": "oversold, RSI near its average",
+   "bars": 100
+  },
+  {
+   "cross_month": "2026-07",
+   "entry_month": "2026-07",
+   "entry_price": 2.14,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": "2026-08",
+   "rsi": 24.16,
+   "rsi_ma": 25.7,
+   "macd_state": "confirmed",
+   "oversold_month": "2026-07",
+   "min_rsi": 23.97,
+   "symbol": "SET:BTS",
+   "exchange": "SET",
+   "status": "FAILED",
+   "reason": "RSI closed back under its average in 2026-08",
+   "bars": 100
+  }
+ ],
  "note": "A scan is a list of charts that match a rule, not a list of stocks to buy."
 }
