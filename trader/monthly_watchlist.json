@@ -15,14 +15,14 @@
   "watch_gap": 5.0,
   "min_history": 36
  },
- "scanned": 7,
+ "scanned": 17,
  "failed": [],
  "counts": {
   "ENTRY": 0,
   "ADD": 1,
   "WATCH": 1,
   "FAILED": 1,
-  "NONE": 4
+  "NONE": 14
  },
  "hits": [
   {
