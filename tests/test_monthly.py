@@ -338,11 +338,23 @@ class Data(unittest.TestCase):
         data = m.read_input_dir(d)
         self.assertEqual(list(data), ["SET:PTT"])
         self.assertEqual(len(data["SET:PTT"]), 301)
-        for i in range(30):
-            with open(os.path.join(d, "x%02d.json" % i), "w") as fh:
+        for i in range(m.MAX_INPUT):
+            with open(os.path.join(d, "x%03d.json" % i), "w") as fh:
                 fh.write("[]")
-        with self.assertRaisesRegex(m.MonthlyError, "at most 30"):
+        with self.assertRaisesRegex(m.MonthlyError, "at most %d" % m.MAX_INPUT):
             m.read_input_dir(d)
+
+    def test_input_dir_takes_more_than_thirty_files(self):
+        # a full screener universe (Thailand, US, Hong Kong) is about 100 symbols
+        self.assertGreaterEqual(m.MAX_INPUT, 300)
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        doc = read(PTT)
+        for i in range(40):
+            doc = dict(doc, symbol="SET:T%02d" % i)
+            with open(os.path.join(d, "SET_T%02d.json" % i), "w") as fh:
+                json.dump(doc, fh)
+        self.assertEqual(len(m.read_input_dir(d)), 40)
 
 
 class Cli(unittest.TestCase):
