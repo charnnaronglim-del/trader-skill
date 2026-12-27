@@ -109,6 +109,34 @@ class Months(unittest.TestCase):
         self.assertEqual([x["month"] for x in m.bucket_months(jan, now_utc=late_jan)], ["2026-12"])
         self.assertEqual([x["month"] for x in m.bucket_months(jan, now_utc=early_feb)], ["2026-12", "2027-01"])
 
+    def test_yahoo_live_bar_in_the_open_month_is_dropped_not_a_duplicate(self):
+        # Yahoo VGI.BK, 2026-12-27: month bar at Bangkok midnight, then a live bar at the last trade
+        bars = [{"t": ts(2026, 11, 30, 17), "c": 0.9}, {"t": ts(2026, 12, 25, 9), "c": 0.88},
+                {"t": ts(2026, 10, 31, 17), "c": 0.89}]
+        got = m.bucket_months(bars, now_utc=datetime.datetime(2026, 12, 27, 15, 0))
+        self.assertEqual([x["month"] for x in got], ["2026-11"])
+
+    def test_yahoo_three_month_bars_are_refused(self):
+        doc = {"chart": {"result": [{"meta": {"dataGranularity": "3mo"}, "timestamp": [1, 2],
+                                     "indicators": {"quote": [{"close": [1.0, 2.0]}]}}]}}
+        with self.assertRaisesRegex(m.MonthlyError, "3mo"):
+            m.bars_from_yahoo(doc)
+
+    def test_yahoo_is_asked_for_full_monthly_history_not_range_max(self):
+        seen = []
+        orig = m.yahoo_get
+        m.yahoo_get = lambda path: seen.append(path) or json.dumps(
+            {"chart": {"result": [{"meta": {"dataGranularity": "1mo"}, "timestamp": [],
+                                   "indicators": {"quote": [{"close": []}]}}]}})
+        self.addCleanup(setattr, m, "yahoo_get", orig)
+        sleep = m.SLEEP
+        m.SLEEP = lambda s: None
+        self.addCleanup(setattr, m, "SLEEP", sleep)
+        m.load_bars("NASDAQ:ADBE")
+        self.assertIn("period1=0", seen[0])
+        self.assertIn("interval=1mo", seen[0])
+        self.assertNotIn("range=max", seen[0])
+
     def test_asof_cuts_the_open_month(self):
         bars = [{"t": ts(2026, 10, 1, 5), "c": 1.0}, {"t": ts(2026, 11, 1, 5), "c": 2.0}]
         self.assertEqual([x["month"] for x in m.bucket_months(bars, asof="2026-11")], ["2026-10"])
@@ -422,6 +450,20 @@ class Cli(unittest.TestCase):
                               "--oversold", "40", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["scanned"], 1)
+
+    def test_scanrsi_input_keeps_saved_bars_and_fetches_the_rest_of_the_universe(self):
+        shutil.copy(PTT, self.d)
+        uni = os.path.join(self.d, "u.txt")
+        with open(uni, "w", encoding="utf-8") as fh:
+            fh.write("NASDAQ:AAPL|Apple|1\nSET:PTT|PTT|1\n")
+        code, out, err = run(["scanrsi", "--input", self.d, "--universe", uni, "--offline", self.d,
+                              "--asof", "2009-06", "--oversold", "40", "--json", "--no-write"])
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["scanned"], 2)
+        self.assertEqual(doc["hits"][0]["symbol"], "SET:PTT")
+        # AAPL has no saved file, so the Yahoo (here: offline) fallback was asked for it
+        self.assertEqual(doc["failed"], [{"symbol": "NASDAQ:AAPL", "reason": "no offline file"}])
 
     def test_scanrsi_without_a_universe_file_is_one_plain_error(self):
         code, out, err = run(["scanrsi", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])

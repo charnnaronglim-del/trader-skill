@@ -161,18 +161,19 @@ def current_month(now_utc):
 
 def bucket_months(bars, asof=None, now_utc=None):
     """[{t, c}] -> [{month, close}] of completed months, oldest first. A bar whose month is the
-    current one (or later) is dropped. Two bars in one month raise MonthlyError."""
+    current one (or later) is dropped first: Yahoo sends the forming month twice (its month bar
+    and a live bar stamped at the last trade). Two bars in one completed month raise MonthlyError."""
     cut = asof or current_month(now_utc or utc_now())
     out, seen = [], set()
     for b in sorted(bars, key=lambda x: x["t"]):
         if b.get("c") is None:
             continue
         m = month_of(b["t"])
+        if m >= cut:
+            continue
         if m in seen:
             raise MonthlyError("duplicate month %s" % m)
         seen.add(m)
-        if m >= cut:
-            continue
         out.append({"month": m, "close": float(b["c"])})
     return out
 
@@ -367,6 +368,9 @@ def bars_from_yahoo(doc):
     if not res:
         err = (doc.get("chart") or {}).get("error") or {}
         raise MonthlyError("Yahoo: %s" % (err.get("description") or "no data"))
+    grain = (res.get("meta") or {}).get("dataGranularity")
+    if grain and grain != "1mo":
+        raise MonthlyError("Yahoo sent %s bars, not monthly" % grain)
     t = res.get("timestamp") or []
     q = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
     c = q.get("close") or []
@@ -405,7 +409,8 @@ def fixture_names(sym):
 
 
 def load_bars(sym, offline=None):
-    """Bars for one TradingView symbol: from --offline files, else Yahoo monthly (range=max)."""
+    """Bars for one TradingView symbol: from --offline files, else Yahoo monthly, full history.
+    period1=0 rather than range=max: for a long history range=max quietly returns 3-month bars."""
     if offline:
         for name in fixture_names(sym):
             for cand in (os.path.join(offline, name), os.path.join(offline, name + ".gz")):
@@ -416,7 +421,7 @@ def load_bars(sym, offline=None):
     y = to_yahoo(sym)
     if y is None:
         raise MonthlyError("no Yahoo mapping")
-    text = yahoo_get("/v8/finance/chart/%s?range=max&interval=1mo" % y)
+    text = yahoo_get("/v8/finance/chart/%s?period1=0&period2=%d&interval=1mo" % (y, int(time.time())))
     SLEEP(PAUSE)
     return bars_from_yahoo(json.loads(text))
 
@@ -496,7 +501,19 @@ def run_scan(symbols_bars, params, asof, now_utc):
 def gather(args):
     if args.input:
         data = read_input_dir(args.input)
-        return list(data.items())
+        if not (args.universe and os.path.isfile(args.universe)) or args.symbols:
+            return list(data.items())
+        # saved TradingView bars win; every other universe stock comes from Yahoo
+        out = []
+        for s in read_universe(args.universe, args.limit):
+            if s in data:
+                out.append((s, data.pop(s)))
+            else:
+                try:
+                    out.append((s, load_bars(s, args.offline)))
+                except (MonthlyError, ValueError) as e:
+                    out.append((s, MonthlyError(str(e))))
+        return out + list(data.items())
     if args.symbols:
         syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()][:args.limit or None]
     elif args.universe:
