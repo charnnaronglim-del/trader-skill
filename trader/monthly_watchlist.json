@@ -15,16 +15,117 @@
   "watch_gap": 5.0,
   "min_history": 36
  },
- "scanned": 37,
- "failed": [],
+ "scanned": 96,
+ "failed": [
+  {
+   "symbol": "NYSE:BMNR",
+   "reason": "short history (18 months, need 36)"
+  },
+  {
+   "symbol": "NYSE:CRCL",
+   "reason": "short history (18 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9660",
+   "reason": "short history (26 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2228",
+   "reason": "short history (30 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2525",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:6181",
+   "reason": "short history (30 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2577",
+   "reason": "short history (24 months, need 36)"
+  }
+ ],
  "counts": {
-  "ENTRY": 0,
+  "ENTRY": 4,
   "ADD": 2,
-  "WATCH": 1,
+  "WATCH": 3,
   "FAILED": 2,
-  "NONE": 32
+  "NONE": 78
  },
  "hits": [
+  {
+   "cross_month": "2026-11",
+   "entry_month": "2026-11",
+   "entry_price": 150.23,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 37.26,
+   "rsi_ma": 33.65,
+   "macd_state": "early",
+   "oversold_month": "2026-10",
+   "min_rsi": 29.1,
+   "symbol": "NASDAQ:CHTR",
+   "exchange": "NASDAQ",
+   "status": "ENTRY",
+   "reason": "RSI cross 2026-11, MACD early",
+   "bars": 203
+  },
+  {
+   "cross_month": "2026-10",
+   "entry_month": "2026-10",
+   "entry_price": 50.02,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 36.39,
+   "rsi_ma": 30.93,
+   "macd_state": "early",
+   "oversold_month": "2026-09",
+   "min_rsi": 29.36,
+   "symbol": "NASDAQ:FISV",
+   "exchange": "NASDAQ",
+   "status": "ENTRY",
+   "reason": "RSI cross 2026-10, MACD early",
+   "bars": 483
+  },
+  {
+   "cross_month": "2026-07",
+   "entry_month": "2026-07",
+   "entry_price": 160.34,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 46.07,
+   "rsi_ma": 39.89,
+   "macd_state": "early",
+   "oversold_month": "2026-04",
+   "min_rsi": 26.8,
+   "symbol": "NASDAQ:WDAY",
+   "exchange": "NASDAQ",
+   "status": "ENTRY",
+   "reason": "RSI cross 2026-07, MACD early",
+   "bars": 170
+  },
+  {
+   "cross_month": "2026-11",
+   "entry_month": "2026-11",
+   "entry_price": 81.35,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 32.48,
+   "rsi_ma": 32.32,
+   "macd_state": "early",
+   "oversold_month": "2026-09",
+   "min_rsi": 24.42,
+   "symbol": "NYSE:ZTS",
+   "exchange": "NYSE",
+   "status": "ENTRY",
+   "reason": "RSI cross 2026-11, MACD early",
+   "bars": 166
+  },
   {
    "cross_month": "2026-07",
    "entry_month": "2026-08",
@@ -60,6 +161,42 @@
    "status": "ADD",
    "reason": "retest held in 2026-09",
    "bars": 100
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 35.38,
+   "rsi_ma": 38.27,
+   "macd_state": "early",
+   "oversold_month": "2026-06",
+   "min_rsi": 27.08,
+   "symbol": "NASDAQ:INTU",
+   "exchange": "NASDAQ",
+   "status": "WATCH",
+   "reason": "oversold, RSI near its average",
+   "bars": 405
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 30.39,
+   "rsi_ma": 39.22,
+   "macd_state": "early",
+   "oversold_month": "2026-10",
+   "min_rsi": 23.98,
+   "symbol": "NYSE:BSX",
+   "exchange": "NYSE",
+   "status": "WATCH",
+   "reason": "oversold, RSI below, MACD turning up under its average",
+   "bars": 415
   },
   {
    "cross_month": null,
