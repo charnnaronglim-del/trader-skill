@@ -15,14 +15,14 @@
   "watch_gap": 5.0,
   "min_history": 36
  },
- "scanned": 27,
+ "scanned": 37,
  "failed": [],
  "counts": {
   "ENTRY": 0,
-  "ADD": 1,
+  "ADD": 2,
   "WATCH": 1,
-  "FAILED": 1,
-  "NONE": 24
+  "FAILED": 2,
+  "NONE": 32
  },
  "hits": [
   {
@@ -39,6 +39,24 @@
    "min_rsi": 28.47,
    "symbol": "SET:VGI",
    "exchange": "SET",
+   "status": "ADD",
+   "reason": "retest held in 2026-09",
+   "bars": 100
+  },
+  {
+   "cross_month": "2026-07",
+   "entry_month": "2026-07",
+   "entry_price": 250.41,
+   "add_month": "2026-09",
+   "add_price": 239.94,
+   "fail_month": null,
+   "rsi": 37.64,
+   "rsi_ma": 36.31,
+   "macd_state": "early",
+   "oversold_month": "2026-06",
+   "min_rsi": 29.88,
+   "symbol": "NASDAQ:ADBE",
+   "exchange": "NASDAQ",
    "status": "ADD",
    "reason": "retest held in 2026-09",
    "bars": 100
@@ -77,6 +95,24 @@
    "exchange": "SET",
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-08",
+   "bars": 100
+  },
+  {
+   "cross_month": "2026-08",
+   "entry_month": "2026-08",
+   "entry_price": 147.99,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": "2026-10",
+   "rsi": 39.38,
+   "rsi_ma": 41.77,
+   "macd_state": "early",
+   "oversold_month": "2026-04",
+   "min_rsi": 29.81,
+   "symbol": "NYSE:NOW",
+   "exchange": "NYSE",
+   "status": "FAILED",
+   "reason": "RSI closed back under its average in 2026-10",
    "bars": 100
   }
  ],
