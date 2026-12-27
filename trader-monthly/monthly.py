@@ -5,7 +5,7 @@ Standard library only, Python 3.8+.
 Usage:
   monthly.py scan --universe trader/monthly_universe.txt      # EXCHANGE:TICKER|name|value lines (from the TradingView screener)
   monthly.py scan --symbols NASDAQ:AAPL,SET:PTT               # Yahoo monthly bars, no MCP needed
-  monthly.py scan --input trader/monthly_ohlcv                # saved TradingView get-ohlcv files (max 30)
+  monthly.py scan --input trader/monthly_ohlcv                # saved TradingView get-ohlcv files (max 300)
   monthly.py check SET:PTT                                    # last 12 months of RSI/MA/MACD for one stock
 
 The rule, on completed monthly bars only:
@@ -37,7 +37,7 @@ BACKOFF = 5.0       # seconds before the one retry after a 429
 SLEEP = time.sleep  # tests swap this out
 HALF_DAY = 12 * 3600
 EPOCH = datetime.datetime(1970, 1, 1)
-MAX_INPUT = 30      # saved TradingView files per --input scan
+MAX_INPUT = 300     # saved TradingView files per --input scan (matches --limit)
 DEFAULT_OUT = "trader/monthly_watchlist.json"
 DEFAULT_UNIVERSE = "trader/monthly_universe.txt"
 NOTE = "A scan is a list of charts that match a rule, not a list of stocks to buy."

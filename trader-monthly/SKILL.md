@@ -34,7 +34,7 @@ that is an answer, not a bug.
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi                                       # every match, grouped by status
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt   # the normal run
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --symbols NASDAQ:AAPL,SET:PTT,TSE:7203   # a few stocks, no MCP needed
-python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 30)
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 300)
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" check SET:PTT                                  # 12 months of RSI / MA / MACD
 ```
 
@@ -82,8 +82,9 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    scans every stock in it and prints **every** hit grouped as ENTRY, ADD and
    WATCH (add `--show-failed` for FAILED too). Nothing is cut off.
 3. If Yahoo is blocked and the bars come back as `failed`, fetch them with
-   `mcp-tv-get-ohlcv` instead (step 5, up to 30 at a time) and run
-   `scanrsi --input trader/monthly_ohlcv`.
+   `mcp-tv-get-ohlcv` instead (step 5) as the TradingView quota allows, keep the files in
+   `trader/monthly_ohlcv/` between runs, and run `scanrsi --input trader/monthly_ohlcv`
+   (up to 300 files).
 4. Show the user one table per status with every row: symbol, cross month,
    entry month and price, add month and price, RSI / MA, MACD state. Give the
    counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
@@ -138,7 +139,7 @@ universe file.
    under `failed`, never guessed.
 4. **Report** the ENTRY, ADD and WATCH rows: exchange, status, cross month,
    entry month and price, add month and price, RSI and its average, MACD state.
-5. **Re-check** up to 30 hits on TradingView's own bars when it matters:
+5. **Re-check** hits (up to 300 files) on TradingView's own bars when it matters:
    `mcp-tv-get-ohlcv` (interval `1M`, the largest count) saved to
    `trader/monthly_ohlcv/EXCHANGE_TICKER.json`, then `scan --input trader/monthly_ohlcv`.
 6. **Watchlist.** Add the hits to a TradingView watchlist only when the user says yes.
