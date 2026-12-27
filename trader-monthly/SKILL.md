@@ -81,10 +81,11 @@ When the user types **Scanrsi**, do the whole job without asking anything:
 2. Run `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scanrsi`. It reads that file,
    scans every stock in it and prints **every** hit grouped as ENTRY, ADD and
    WATCH (add `--show-failed` for FAILED too). Nothing is cut off.
-3. If Yahoo is blocked and the bars come back as `failed`, fetch them with
-   `mcp-tv-get-ohlcv` instead (step 5) as the TradingView quota allows, keep the files in
-   `trader/monthly_ohlcv/` between runs, and run `scanrsi --input trader/monthly_ohlcv`
-   (up to 300 files).
+3. `scanrsi --input trader/monthly_ohlcv` mixes the two sources: saved TradingView
+   bars win, and every other stock in the universe comes from Yahoo. Use it when
+   some stocks have a short Yahoo history (a renamed ticker, such as SET:TIDLOR) or
+   Yahoo is blocked: fetch those with `mcp-tv-get-ohlcv` (step 5) as the TradingView
+   quota allows and keep the files in `trader/monthly_ohlcv/` between runs (up to 300 files).
 4. Show the user one table per status with every row: symbol, cross month,
    entry month and price, add month and price, RSI / MA, MACD state. Give the
    counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
@@ -134,7 +135,7 @@ universe file.
    status table lists Thai stocks on top. This is the
    only data that passes through the chat.
 3. **Scan.** `python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe.txt`.
-   Python fetches the monthly bars from Yahoo (`range=max`, 0.3 s between
+   Python fetches the monthly bars from Yahoo (full history, `period1=0`, 0.3 s between
    requests) and computes everything. Symbols Yahoo cannot map are listed
    under `failed`, never guessed.
 4. **Report** the ENTRY, ADD and WATCH rows: exchange, status, cross month,
