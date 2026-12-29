@@ -15,7 +15,7 @@
   "watch_gap": 5.0,
   "min_history": 36
  },
- "scanned": 96,
+ "scanned": 226,
  "failed": [
   {
    "symbol": "NYSE:BMNR",
@@ -26,12 +26,12 @@
    "reason": "short history (18 months, need 36)"
   },
   {
-   "symbol": "HKEX:9660",
-   "reason": "short history (26 months, need 36)"
+   "symbol": "NYSE:FIG",
+   "reason": "short history (17 months, need 36)"
   },
   {
-   "symbol": "HKEX:2228",
-   "reason": "short history (30 months, need 36)"
+   "symbol": "HKEX:9660",
+   "reason": "short history (26 months, need 36)"
   },
   {
    "symbol": "HKEX:2525",
@@ -44,14 +44,82 @@
   {
    "symbol": "HKEX:2577",
    "reason": "short history (24 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9973",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:1333",
+   "reason": "short history (19 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2670",
+   "reason": "short history (14 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2556",
+   "reason": "short history (31 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9678",
+   "reason": "short history (18 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2656",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:917",
+   "reason": "short history (18 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:1384",
+   "reason": "short history (14 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2583",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2097",
+   "reason": "short history (21 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2432",
+   "reason": "short history (24 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2650",
+   "reason": "short history (14 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9606",
+   "reason": "short history (20 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2595",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:325",
+   "reason": "short history (23 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2498",
+   "reason": "short history (35 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:6090",
+   "reason": "short history (15 months, need 36)"
   }
  ],
  "counts": {
-  "ENTRY": 4,
-  "ADD": 2,
-  "WATCH": 3,
-  "FAILED": 2,
-  "NONE": 78
+  "ENTRY": 5,
+  "ADD": 5,
+  "WATCH": 5,
+  "FAILED": 3,
+  "NONE": 184
  },
  "hits": [
   {
@@ -109,6 +177,24 @@
    "bars": 170
   },
   {
+   "cross_month": "2026-10",
+   "entry_month": "2026-10",
+   "entry_price": 135.33,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 41.4,
+   "rsi_ma": 35.04,
+   "macd_state": "confirmed",
+   "oversold_month": "2026-09",
+   "min_rsi": 29.03,
+   "symbol": "NYSE:STZ",
+   "exchange": "NYSE",
+   "status": "ENTRY",
+   "reason": "RSI cross 2026-10, MACD confirmed",
+   "bars": 417
+  },
+  {
    "cross_month": "2026-11",
    "entry_month": "2026-11",
    "entry_price": 81.35,
@@ -163,6 +249,60 @@
    "bars": 100
   },
   {
+   "cross_month": "2026-07",
+   "entry_month": "2026-07",
+   "entry_price": 14.51,
+   "add_month": "2026-09",
+   "add_price": 13.44,
+   "fail_month": null,
+   "rsi": 36.52,
+   "rsi_ma": 30.87,
+   "macd_state": "early",
+   "oversold_month": "2026-06",
+   "min_rsi": 25.78,
+   "symbol": "NYSE:CAG",
+   "exchange": "NYSE",
+   "status": "ADD",
+   "reason": "retest held in 2026-09",
+   "bars": 503
+  },
+  {
+   "cross_month": "2026-08",
+   "entry_month": "2026-08",
+   "entry_price": 41.2,
+   "add_month": "2026-09",
+   "add_price": 32.16,
+   "fail_month": null,
+   "rsi": 32.51,
+   "rsi_ma": 27.52,
+   "macd_state": "early",
+   "oversold_month": "2026-07",
+   "min_rsi": 19.69,
+   "symbol": "NYSE:GIS",
+   "exchange": "NYSE",
+   "status": "ADD",
+   "reason": "retest held in 2026-09",
+   "bars": 503
+  },
+  {
+   "cross_month": "2026-10",
+   "entry_month": "2026-10",
+   "entry_price": 234.87,
+   "add_month": "2026-11",
+   "add_price": 198.99,
+   "fail_month": null,
+   "rsi": 35.39,
+   "rsi_ma": 35.22,
+   "macd_state": "early",
+   "oversold_month": "2026-06",
+   "min_rsi": 29.07,
+   "symbol": "NYSE:HUBS",
+   "exchange": "NYSE",
+   "status": "ADD",
+   "reason": "retest held in 2026-11",
+   "bars": 146
+  },
+  {
    "cross_month": null,
    "entry_month": null,
    "entry_price": null,
@@ -205,6 +345,24 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
+   "rsi": 29.08,
+   "rsi_ma": 33.57,
+   "macd_state": null,
+   "oversold_month": "2026-11",
+   "min_rsi": 27.3,
+   "symbol": "NYSE:FIS",
+   "exchange": "NYSE",
+   "status": "WATCH",
+   "reason": "oversold, RSI near its average",
+   "bars": 306
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
    "rsi": 29.74,
    "rsi_ma": 33.2,
    "macd_state": "early",
@@ -215,6 +373,24 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 100
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 36.04,
+   "rsi_ma": 38.59,
+   "macd_state": "early",
+   "oversold_month": "2026-06",
+   "min_rsi": 29.64,
+   "symbol": "HKEX:1193",
+   "exchange": "HKEX",
+   "status": "WATCH",
+   "reason": "oversold, RSI near its average",
+   "bars": 310
   },
   {
    "cross_month": "2026-07",
@@ -251,6 +427,24 @@
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-10",
    "bars": 100
+  },
+  {
+   "cross_month": "2026-08",
+   "entry_month": "2026-08",
+   "entry_price": 12.24,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": "2026-09",
+   "rsi": 39.12,
+   "rsi_ma": 36.95,
+   "macd_state": "early",
+   "oversold_month": "2026-03",
+   "min_rsi": 28.91,
+   "symbol": "NYSE:OWL",
+   "exchange": "NYSE",
+   "status": "FAILED",
+   "reason": "RSI closed back under its average in 2026-09",
+   "bars": 72
   }
  ],
  "note": "A scan is a list of charts that match a rule, not a list of stocks to buy."
