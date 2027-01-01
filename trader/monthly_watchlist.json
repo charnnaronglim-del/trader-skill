@@ -1,6 +1,6 @@
 {
  "mode": "monthly",
- "as_of": "2026-12",
+ "as_of": "2027-01",
  "params": {
   "rsi": 14,
   "rsi_ma": 14,
@@ -13,113 +13,112 @@
   "retest_tol": 3.0,
   "max_age": 6,
   "watch_gap": 5.0,
-  "min_history": 36
+  "min_history": 36,
+  "macd_mode": "none",
+  "cross_zone": 40.0,
+  "deep_zone": 35.0
  },
- "scanned": 226,
+ "scanned": 225,
  "failed": [
   {
    "symbol": "NYSE:BMNR",
-   "reason": "short history (18 months, need 36)"
-  },
-  {
-   "symbol": "NYSE:CRCL",
-   "reason": "short history (18 months, need 36)"
-  },
-  {
-   "symbol": "NYSE:FIG",
-   "reason": "short history (17 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:9660",
-   "reason": "short history (26 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2525",
-   "reason": "short history (15 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:6181",
-   "reason": "short history (30 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2577",
-   "reason": "short history (24 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:9973",
-   "reason": "short history (15 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:1333",
    "reason": "short history (19 months, need 36)"
   },
   {
-   "symbol": "HKEX:2670",
-   "reason": "short history (14 months, need 36)"
+   "symbol": "NYSE:CRCL",
+   "reason": "short history (19 months, need 36)"
   },
   {
-   "symbol": "HKEX:2556",
+   "symbol": "NYSE:FIG",
+   "reason": "short history (18 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9660",
+   "reason": "short history (27 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2525",
+   "reason": "short history (16 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:6181",
    "reason": "short history (31 months, need 36)"
   },
   {
-   "symbol": "HKEX:9678",
-   "reason": "short history (18 months, need 36)"
+   "symbol": "HKEX:2577",
+   "reason": "short history (25 months, need 36)"
   },
   {
-   "symbol": "HKEX:2656",
-   "reason": "short history (15 months, need 36)"
+   "symbol": "HKEX:9973",
+   "reason": "short history (16 months, need 36)"
   },
   {
-   "symbol": "HKEX:917",
-   "reason": "short history (18 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:1384",
-   "reason": "short history (14 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2583",
-   "reason": "short history (15 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2097",
-   "reason": "short history (21 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2432",
-   "reason": "short history (24 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2650",
-   "reason": "short history (14 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:9606",
+   "symbol": "HKEX:1333",
    "reason": "short history (20 months, need 36)"
   },
   {
-   "symbol": "HKEX:2595",
+   "symbol": "HKEX:2670",
    "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2556",
+   "reason": "short history (32 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9678",
+   "reason": "short history (19 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2656",
+   "reason": "short history (16 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:917",
+   "reason": "short history (19 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:1384",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2583",
+   "reason": "short history (16 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2097",
+   "reason": "short history (22 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2432",
+   "reason": "short history (25 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2650",
+   "reason": "short history (15 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:9606",
+   "reason": "short history (21 months, need 36)"
+  },
+  {
+   "symbol": "HKEX:2595",
+   "reason": "short history (16 months, need 36)"
   },
   {
    "symbol": "HKEX:325",
-   "reason": "short history (23 months, need 36)"
-  },
-  {
-   "symbol": "HKEX:2498",
-   "reason": "short history (35 months, need 36)"
+   "reason": "short history (24 months, need 36)"
   },
   {
    "symbol": "HKEX:6090",
-   "reason": "short history (15 months, need 36)"
+   "reason": "short history (16 months, need 36)"
   }
  ],
  "counts": {
-  "ENTRY": 5,
+  "ENTRY": 2,
   "ADD": 5,
   "WATCH": 5,
   "FAILED": 3,
-  "NONE": 184
+  "NONE": 187
  },
  "hits": [
   {
@@ -129,70 +128,29 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 37.26,
-   "rsi_ma": 33.65,
-   "macd_state": "early",
+   "rsi": 42.25,
+   "rsi_ma": 34.07,
+   "macd_state": "confirmed",
    "oversold_month": "2026-10",
    "min_rsi": 29.1,
+   "cross_rsi": 37.26,
+   "deep": false,
    "symbol": "NASDAQ:CHTR",
    "exchange": "NASDAQ",
    "status": "ENTRY",
-   "reason": "RSI cross 2026-11, MACD early",
-   "bars": 203
-  },
-  {
-   "cross_month": "2026-10",
-   "entry_month": "2026-10",
-   "entry_price": 50.02,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": null,
-   "rsi": 36.39,
-   "rsi_ma": 30.93,
-   "macd_state": "early",
-   "oversold_month": "2026-09",
-   "min_rsi": 29.36,
-   "symbol": "NASDAQ:FISV",
-   "exchange": "NASDAQ",
-   "status": "ENTRY",
-   "reason": "RSI cross 2026-10, MACD early",
-   "bars": 483
-  },
-  {
-   "cross_month": "2026-07",
-   "entry_month": "2026-07",
-   "entry_price": 160.34,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": null,
-   "rsi": 46.07,
-   "rsi_ma": 39.89,
-   "macd_state": "early",
-   "oversold_month": "2026-04",
-   "min_rsi": 26.8,
-   "symbol": "NASDAQ:WDAY",
-   "exchange": "NASDAQ",
-   "status": "ENTRY",
-   "reason": "RSI cross 2026-07, MACD early",
-   "bars": 170
-  },
-  {
-   "cross_month": "2026-10",
-   "entry_month": "2026-10",
-   "entry_price": 135.33,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": null,
-   "rsi": 41.4,
-   "rsi_ma": 35.04,
-   "macd_state": "confirmed",
-   "oversold_month": "2026-09",
-   "min_rsi": 29.03,
-   "symbol": "NYSE:STZ",
-   "exchange": "NYSE",
-   "status": "ENTRY",
-   "reason": "RSI cross 2026-10, MACD confirmed",
-   "bars": 417
+   "reason": "RSI cross 2026-11, MACD confirmed",
+   "bars": 204,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-11",
@@ -201,52 +159,91 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 32.48,
-   "rsi_ma": 32.32,
+   "rsi": 32.95,
+   "rsi_ma": 31.71,
    "macd_state": "early",
    "oversold_month": "2026-09",
    "min_rsi": 24.42,
+   "cross_rsi": 32.48,
+   "deep": true,
    "symbol": "NYSE:ZTS",
    "exchange": "NYSE",
    "status": "ENTRY",
    "reason": "RSI cross 2026-11, MACD early",
-   "bars": 166
-  },
-  {
-   "cross_month": "2026-07",
-   "entry_month": "2026-08",
-   "entry_price": 1.01,
-   "add_month": "2026-09",
-   "add_price": 0.92,
-   "fail_month": null,
-   "rsi": 33.6,
-   "rsi_ma": 32.69,
-   "macd_state": "confirmed",
-   "oversold_month": "2026-01",
-   "min_rsi": 28.47,
-   "symbol": "SET:VGI",
-   "exchange": "SET",
-   "status": "ADD",
-   "reason": "retest held in 2026-09",
-   "bars": 100
+   "bars": 167,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-07",
    "entry_month": "2026-07",
-   "entry_price": 250.41,
+   "entry_price": 1.0,
    "add_month": "2026-09",
-   "add_price": 239.94,
+   "add_price": 0.92,
    "fail_month": null,
-   "rsi": 37.64,
-   "rsi_ma": 36.31,
-   "macd_state": "early",
-   "oversold_month": "2026-06",
-   "min_rsi": 29.88,
-   "symbol": "NASDAQ:ADBE",
-   "exchange": "NASDAQ",
+   "rsi": 33.59,
+   "rsi_ma": 32.8,
+   "macd_state": "confirmed",
+   "oversold_month": "2026-01",
+   "min_rsi": 28.45,
+   "cross_rsi": 35.05,
+   "deep": false,
+   "symbol": "SET:VGI",
+   "exchange": "SET",
    "status": "ADD",
    "reason": "retest held in 2026-09",
-   "bars": 100
+   "bars": 171,
+   "backtest": {
+    "signals": 50,
+    "n24": 28,
+    "median24": 0.0902449453279014,
+    "win24": 0.6071428571428571,
+    "edge24": 0.17319418790386842,
+    "any_median24": -0.032604942836429396,
+    "median_dd12": -0.1313559322033898,
+    "group": "ENTRY Thailand from 2015",
+    "period": "from 2015"
+   }
+  },
+  {
+   "cross_month": "2026-10",
+   "entry_month": "2026-10",
+   "entry_price": 50.02,
+   "add_month": "2026-12",
+   "add_price": 47.99,
+   "fail_month": null,
+   "rsi": 33.58,
+   "rsi_ma": 31.2,
+   "macd_state": "early",
+   "oversold_month": "2026-09",
+   "min_rsi": 29.36,
+   "cross_rsi": 32.13,
+   "deep": true,
+   "symbol": "NASDAQ:FISV",
+   "exchange": "NASDAQ",
+   "status": "ADD",
+   "reason": "retest held in 2026-12",
+   "bars": 484,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-07",
@@ -255,16 +252,29 @@
    "add_month": "2026-09",
    "add_price": 13.44,
    "fail_month": null,
-   "rsi": 36.52,
-   "rsi_ma": 30.87,
+   "rsi": 33.82,
+   "rsi_ma": 31.4,
    "macd_state": "early",
    "oversold_month": "2026-06",
    "min_rsi": 25.78,
+   "cross_rsi": 30.81,
+   "deep": true,
    "symbol": "NYSE:CAG",
    "exchange": "NYSE",
    "status": "ADD",
    "reason": "retest held in 2026-09",
-   "bars": 503
+   "bars": 504,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-08",
@@ -273,34 +283,60 @@
    "add_month": "2026-09",
    "add_price": 32.16,
    "fail_month": null,
-   "rsi": 32.51,
-   "rsi_ma": 27.52,
+   "rsi": 28.94,
+   "rsi_ma": 27.53,
    "macd_state": "early",
    "oversold_month": "2026-07",
    "min_rsi": 19.69,
+   "cross_rsi": 36.67,
+   "deep": false,
    "symbol": "NYSE:GIS",
    "exchange": "NYSE",
    "status": "ADD",
    "reason": "retest held in 2026-09",
-   "bars": 503
+   "bars": 504,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-10",
    "entry_month": "2026-10",
-   "entry_price": 234.87,
-   "add_month": "2026-11",
-   "add_price": 198.99,
+   "entry_price": 135.33,
+   "add_month": "2026-12",
+   "add_price": 127.32,
    "fail_month": null,
-   "rsi": 35.39,
-   "rsi_ma": 35.22,
-   "macd_state": "early",
-   "oversold_month": "2026-06",
-   "min_rsi": 29.07,
-   "symbol": "NYSE:HUBS",
+   "rsi": 37.93,
+   "rsi_ma": 35.79,
+   "macd_state": "confirmed",
+   "oversold_month": "2026-09",
+   "min_rsi": 29.03,
+   "cross_rsi": 39.69,
+   "deep": false,
+   "symbol": "NYSE:STZ",
    "exchange": "NYSE",
    "status": "ADD",
-   "reason": "retest held in 2026-11",
-   "bars": 146
+   "reason": "retest held in 2026-12",
+   "bars": 418,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": null,
@@ -309,16 +345,29 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 35.38,
-   "rsi_ma": 38.27,
+   "rsi": 35.8,
+   "rsi_ma": 36.93,
    "macd_state": "early",
    "oversold_month": "2026-06",
    "min_rsi": 27.08,
+   "cross_rsi": null,
+   "deep": null,
    "symbol": "NASDAQ:INTU",
    "exchange": "NASDAQ",
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
-   "bars": 405
+   "bars": 406,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": null,
@@ -327,34 +376,29 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 30.39,
-   "rsi_ma": 39.22,
+   "rsi": 31.67,
+   "rsi_ma": 36.62,
    "macd_state": "early",
    "oversold_month": "2026-10",
    "min_rsi": 23.98,
+   "cross_rsi": null,
+   "deep": null,
    "symbol": "NYSE:BSX",
    "exchange": "NYSE",
    "status": "WATCH",
-   "reason": "oversold, RSI below, MACD turning up under its average",
-   "bars": 415
-  },
-  {
-   "cross_month": null,
-   "entry_month": null,
-   "entry_price": null,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": null,
-   "rsi": 29.08,
-   "rsi_ma": 33.57,
-   "macd_state": null,
-   "oversold_month": "2026-11",
-   "min_rsi": 27.3,
-   "symbol": "NYSE:FIS",
-   "exchange": "NYSE",
-   "status": "WATCH",
    "reason": "oversold, RSI near its average",
-   "bars": 306
+   "bars": 416,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": null,
@@ -363,16 +407,29 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 29.74,
-   "rsi_ma": 33.2,
+   "rsi": 27.89,
+   "rsi_ma": 32.39,
    "macd_state": "early",
-   "oversold_month": "2026-11",
-   "min_rsi": 27.23,
+   "oversold_month": "2026-12",
+   "min_rsi": 27.24,
+   "cross_rsi": null,
+   "deep": null,
    "symbol": "NYSE:NKE",
    "exchange": "NYSE",
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
-   "bars": 100
+   "bars": 504,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": null,
@@ -381,16 +438,60 @@
    "add_month": null,
    "add_price": null,
    "fail_month": null,
-   "rsi": 36.04,
-   "rsi_ma": 38.59,
-   "macd_state": "early",
-   "oversold_month": "2026-06",
-   "min_rsi": 29.64,
-   "symbol": "HKEX:1193",
+   "rsi": 29.73,
+   "rsi_ma": 34.21,
+   "macd_state": null,
+   "oversold_month": "2026-12",
+   "min_rsi": 29.73,
+   "cross_rsi": null,
+   "deep": null,
+   "symbol": "HKEX:1918",
    "exchange": "HKEX",
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
-   "bars": 310
+   "bars": 195,
+   "backtest": {
+    "signals": 38,
+    "n24": 33,
+    "median24": 0.046933666187545686,
+    "win24": 0.6060606060606061,
+    "edge24": 0.10195877397911501,
+    "any_median24": 0.0012924117651998968,
+    "median_dd12": -0.12329359949960728,
+    "group": "ENTRY Hong Kong from 2015",
+    "period": "from 2015"
+   }
+  },
+  {
+   "cross_month": null,
+   "entry_month": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "fail_month": null,
+   "rsi": 34.07,
+   "rsi_ma": 38.84,
+   "macd_state": null,
+   "oversold_month": "2026-11",
+   "min_rsi": 29.61,
+   "cross_rsi": null,
+   "deep": null,
+   "symbol": "HKEX:604",
+   "exchange": "HKEX",
+   "status": "WATCH",
+   "reason": "oversold, RSI near its average",
+   "bars": 293,
+   "backtest": {
+    "signals": 38,
+    "n24": 33,
+    "median24": 0.046933666187545686,
+    "win24": 0.6060606060606061,
+    "edge24": 0.10195877397911501,
+    "any_median24": 0.0012924117651998968,
+    "median_dd12": -0.12329359949960728,
+    "group": "ENTRY Hong Kong from 2015",
+    "period": "from 2015"
+   }
   },
   {
    "cross_month": "2026-07",
@@ -399,53 +500,93 @@
    "add_month": null,
    "add_price": null,
    "fail_month": "2026-08",
-   "rsi": 24.16,
-   "rsi_ma": 25.7,
+   "rsi": 23.95,
+   "rsi_ma": 25.2,
    "macd_state": "confirmed",
    "oversold_month": "2026-07",
-   "min_rsi": 23.97,
+   "min_rsi": 23.69,
+   "cross_rsi": 26.83,
+   "deep": true,
    "symbol": "SET:BTS",
    "exchange": "SET",
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-08",
-   "bars": 100
+   "bars": 324,
+   "backtest": {
+    "signals": 50,
+    "n24": 28,
+    "median24": 0.0902449453279014,
+    "win24": 0.6071428571428571,
+    "edge24": 0.17319418790386842,
+    "any_median24": -0.032604942836429396,
+    "median_dd12": -0.1313559322033898,
+    "group": "ENTRY Thailand from 2015",
+    "period": "from 2015"
+   }
   },
   {
-   "cross_month": "2026-08",
-   "entry_month": "2026-08",
-   "entry_price": 147.99,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": "2026-10",
-   "rsi": 39.38,
-   "rsi_ma": 41.77,
+   "cross_month": "2026-07",
+   "entry_month": "2026-07",
+   "entry_price": 250.41,
+   "add_month": "2026-09",
+   "add_price": 239.94,
+   "fail_month": "2026-12",
+   "rsi": 35.5,
+   "rsi_ma": 36.13,
    "macd_state": "early",
-   "oversold_month": "2026-04",
-   "min_rsi": 29.81,
-   "symbol": "NYSE:NOW",
-   "exchange": "NYSE",
+   "oversold_month": "2026-06",
+   "min_rsi": 29.88,
+   "cross_rsi": 37.33,
+   "deep": false,
+   "symbol": "NASDAQ:ADBE",
+   "exchange": "NASDAQ",
    "status": "FAILED",
-   "reason": "RSI closed back under its average in 2026-10",
-   "bars": 100
+   "reason": "RSI closed back under its average in 2026-12",
+   "bars": 485,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   },
   {
-   "cross_month": "2026-08",
-   "entry_month": "2026-08",
-   "entry_price": 12.24,
-   "add_month": null,
-   "add_price": null,
-   "fail_month": "2026-09",
-   "rsi": 39.12,
-   "rsi_ma": 36.95,
+   "cross_month": "2026-10",
+   "entry_month": "2026-10",
+   "entry_price": 234.87,
+   "add_month": "2026-11",
+   "add_price": 198.99,
+   "fail_month": "2026-12",
+   "rsi": 33.02,
+   "rsi_ma": 34.37,
    "macd_state": "early",
-   "oversold_month": "2026-03",
-   "min_rsi": 28.91,
-   "symbol": "NYSE:OWL",
+   "oversold_month": "2026-06",
+   "min_rsi": 29.07,
+   "cross_rsi": 37.66,
+   "deep": false,
+   "symbol": "NYSE:HUBS",
    "exchange": "NYSE",
    "status": "FAILED",
-   "reason": "RSI closed back under its average in 2026-09",
-   "bars": 72
+   "reason": "RSI closed back under its average in 2026-12",
+   "bars": 147,
+   "backtest": {
+    "signals": 29,
+    "n24": 15,
+    "median24": 0.3952164433443035,
+    "win24": 0.8666666666666667,
+    "edge24": 0.497825749762719,
+    "any_median24": 0.1987894444713505,
+    "median_dd12": -0.050529401813173835,
+    "group": "ENTRY US from 2015",
+    "period": "from 2015"
+   }
   }
  ],
+ "plan": "Plan for long-term investors, from the backtest (trader/monthly_backtest.md): buy at the ENTRY close and hold 24 to 36 months. ADD is a second buy about as good as the first. FAILED means stop adding, not sell: selling there cut the median 24-month return by 19 to 35 points.",
  "note": "A scan is a list of charts that match a rule, not a list of stocks to buy."
 }
