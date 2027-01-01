@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Monthly Screener for trader-monthly: oversold monthly RSI turning up, confirmed by MACD.
+"""Monthly Screener for trader-monthly: oversold monthly RSI turning up, for long-term investors.
 Standard library only, Python 3.8+.
 
 Usage:
@@ -7,15 +7,18 @@ Usage:
   monthly.py scan --symbols NASDAQ:AAPL,SET:PTT               # Yahoo monthly bars, no MCP needed
   monthly.py scan --input trader/monthly_ohlcv                # saved TradingView get-ohlcv files (max 300)
   monthly.py check SET:PTT                                    # last 12 months of RSI/MA/MACD for one stock
+  monthly.py backtest                                         # replay the rule on full histories
 
 The rule, on completed monthly bars only:
   1. RSI(14) closed below 30 in the cross month or the 6 months before it.
-  2. RSI crosses up through its average, SMA(RSI, 14).
-  3. MACD(12,26,9) confirms within 2 months either side: a MACD/signal cross (confirmed),
-     or a negative histogram rising two months in a row (early).
-  ENTRY at the close of the later of the cross month and the MACD month.
+  2. RSI crosses up through its average, SMA(RSI, 14), while still under 40 (--cross-zone):
+     bought while the crowd is still selling. Under 35 at the cross is marked deep.
+  3. MACD(12,26,9) within 2 months either side is reported: a MACD/signal cross (confirmed),
+     or a negative histogram rising two months in a row (early). With --macd-mode any or
+     confirmed the entry waits for it; the default (none) does not, as the backtest favoured.
+  ENTRY at the close of the cross month (or the later MACD month when waiting for MACD).
   ADD when RSI pulls back toward its average and closes 0 to 3 points above it.
-  FAILED when RSI closes back below its average.
+  FAILED when RSI closes back below its average: stop adding, not a sell signal.
 
 A scan is a list of charts that match a rule, not a list of stocks to buy.
 """
@@ -40,14 +43,27 @@ EPOCH = datetime.datetime(1970, 1, 1)
 MAX_INPUT = 300     # saved TradingView files per --input scan (matches --limit)
 DEFAULT_OUT = "trader/monthly_watchlist.json"
 DEFAULT_UNIVERSE = "trader/monthly_universe.txt"
+DEFAULT_BACKTEST = "trader/monthly_backtest.json"
+DEFAULT_CACHE = "trader/monthly_bars"
+CACHE_DAYS = 20     # a cached Yahoo history older than this is fetched again   # git-ignored: full Yahoo histories for backtests
 NOTE = "A scan is a list of charts that match a rule, not a list of stocks to buy."
+PLAN = ("Plan for long-term investors, from the backtest (trader/monthly_backtest.md): buy at the ENTRY close "
+        "and hold 24 to 36 months. ADD is a second buy about as good as the first. FAILED means stop adding, "
+        "not sell: selling there cut the median 24-month return by 19 to 35 points.")
+BACKTEST_NOTE = ("Price returns only (no dividends), on stocks that are listed and liquid today: "
+                 "survivors, so every row, the baseline too, is flattered. Compare rows, not absolutes.")
 ORDER = ["ENTRY", "ADD", "WATCH", "FAILED", "NONE"]
 
 DEFAULTS = {
     "rsi": 14, "rsi_ma": 14, "oversold": 30.0, "lookback": 6,
     "macd_fast": 12, "macd_slow": 26, "macd_signal": 9,
     "confirm_window": 2, "retest_tol": 3.0, "max_age": 6, "watch_gap": 5.0, "min_history": 36,
+    "macd_mode": "none", "cross_zone": 40.0, "deep_zone": 35.0,
 }
+# none (default) = buy at the RSI cross, MACD shown for information; any = wait for a MACD cross or an
+# early turn; confirmed = wait for a MACD cross. The 2027-01 backtest (trader/monthly_backtest.md) found
+# waiting for MACD cost return in and out of sample.
+MACD_MODES = ("none", "any", "confirmed")
 
 # TradingView exchange -> Yahoo suffix. US listings take no suffix.
 YAHOO_SUFFIX = {
@@ -61,6 +77,7 @@ YAHOO_SUFFIX = {
 US = ("NASDAQ", "NYSE", "AMEX", "NYSEARCA", "NYSE ARCA", "CBOE", "OTC")
 # The user trades Thailand most easily, then the US, then Hong Kong; everything else after.
 PRIORITY = (("SET", "MAI"), US, ("HKEX",))
+MARKETS = ("Thailand", "US", "Hong Kong", "other")   # by market_rank
 
 
 def market_rank(symbol):
@@ -189,7 +206,8 @@ def evaluate(months, params=None, symbol="", exchange=""):
     p = dict(DEFAULTS)
     p.update(params or {})
     hit = {k: None for k in ("cross_month", "entry_month", "entry_price", "add_month", "add_price",
-                             "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi")}
+                             "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi",
+                             "cross_rsi", "deep")}
     hit.update({"symbol": symbol, "exchange": exchange, "status": None, "reason": "", "bars": len(months)})
     # row 1: too short
     if len(months) < p["min_history"]:
@@ -230,7 +248,8 @@ def decide(hit, lab, closes, r, ma, line, sig, hist, p):
     for i in range(L, 0, -1):
         if not ok(r[i], ma[i], r[i - 1], ma[i - 1]):
             break
-        if r[i] > ma[i] and r[i - 1] <= ma[i - 1] and oversold_window(i)[0] is not None:
+        in_zone = p.get("cross_zone") is None or r[i] < p["cross_zone"]
+        if r[i] > ma[i] and r[i - 1] <= ma[i - 1] and in_zone and oversold_window(i)[0] is not None:
             t = i
             break
 
@@ -250,18 +269,25 @@ def decide(hit, lab, closes, r, ma, line, sig, hist, p):
 
     low_i, mn = oversold_window(t)
     hit["cross_month"], hit["oversold_month"], hit["min_rsi"] = lab[t], lab[low_i], _num(mn)
+    hit["cross_rsi"] = _num(r[t])
+    hit["deep"] = p.get("deep_zone") is not None and r[t] < p["deep_zone"]
 
     c, state = None, None
+    mode = p["macd_mode"]
+    if mode not in MACD_MODES:
+        raise MonthlyError("macd_mode must be one of %s" % ", ".join(MACD_MODES))
     rng = range(max(1, t - W), min(t + W, L) + 1)
     for m in rng:
         if confirmed(m):
             c, state = m, "confirmed"
             break
-    if c is None:
+    if c is None and mode != "confirmed":
         for m in rng:
             if early(m):
                 c, state = m, "early"
                 break
+    if mode == "none":      # enter at the RSI cross; the MACD state is still reported
+        c, state = t, state or "none"
     hit["macd_state"] = state
 
     f = next((i for i in range(t + 1, L + 1) if r[i] < ma[i]), None)
@@ -418,12 +444,35 @@ def load_bars(sym, offline=None):
                     doc = read_json(cand)
                     return bars_from_tv(doc) if name.startswith("tv-") else bars_from_yahoo(doc)
         raise MonthlyError("no offline file")
+    return bars_from_yahoo(yahoo_doc(sym))
+
+
+def yahoo_doc(sym):
     y = to_yahoo(sym)
     if y is None:
         raise MonthlyError("no Yahoo mapping")
     text = yahoo_get("/v8/finance/chart/%s?period1=0&period2=%d&interval=1mo" % (y, int(time.time())))
     SLEEP(PAUSE)
-    return bars_from_yahoo(json.loads(text))
+    return json.loads(text)
+
+
+def cached_bars(sym, cache, max_age_days=CACHE_DAYS):
+    """load_bars with a folder cache: a saved file younger than max_age_days wins, else fetch from
+    Yahoo and save it there (a broken or old file is fetched again)."""
+    y = to_yahoo(sym)
+    path = os.path.join(cache, "yahoo-%s-1mo.json" % y) if y else None
+    if path and os.path.isfile(path) and time.time() - os.path.getmtime(path) < max_age_days * 86400:
+        try:
+            return bars_from_yahoo(read_json(path))
+        except ValueError:
+            pass
+    doc = yahoo_doc(sym)
+    bars = bars_from_yahoo(doc)
+    os.makedirs(cache, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    os.replace(path + ".tmp", path)
+    return bars
 
 
 def read_universe(path, limit=None):
@@ -460,6 +509,134 @@ def read_input_dir(path):
     return out
 
 
+# ---------------------------------------------------------------- backtest
+
+HORIZONS = (12, 24, 36)   # months held after the signal close
+DD_WINDOW = 12            # months over which the worst close after entry is measured
+
+
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    if not n:
+        return None
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
+
+
+def outcome(closes, k):
+    """Forward price returns from the close of month k, and the worst close in the next DD_WINDOW months."""
+    out = {}
+    for h in HORIZONS:
+        out["r%d" % h] = closes[k + h] / closes[k] - 1 if k + h < len(closes) else None
+    nxt = closes[k + 1:k + 1 + DD_WINDOW]
+    out["dd%d" % DD_WINDOW] = min(0.0, min(nxt) / closes[k] - 1) if len(nxt) == DD_WINDOW else None
+    return out
+
+
+def features(closes, avg60, avg120, k):
+    """Long-term trend at month k, known at its close: distance from the 60- and 120-month averages,
+    the 10-year price change and the fall from the all-time closing high."""
+    return {
+        "trend60": closes[k] / avg60[k] - 1 if avg60[k] else None,
+        "trend120": closes[k] / avg120[k] - 1 if avg120[k] else None,
+        "ret120": closes[k] / closes[k - 120] - 1 if k >= 120 else None,
+        "from_high": closes[k] / max(closes[:k + 1]) - 1,
+    }
+
+
+def replay(months, params=None, symbol=""):
+    """Walk the decision table month by month as if each month were the last one closed.
+    The indicators only look back, so the series are computed once and cut at each month:
+    what the rule sees at month k is exactly what a scan run at that month would have seen.
+    -> (signals, baseline): one row per fresh ENTRY and per ADD, and one row per month."""
+    p = dict(DEFAULTS)
+    p.update(params or {})
+    closes = [m["close"] for m in months]
+    lab = [m["month"] for m in months]
+    if len(closes) < p["min_history"]:
+        return [], []
+    r = rma_rsi(closes, p["rsi"])
+    ma = sma(r, p["rsi_ma"])
+    line, sig, hist = macd(closes, p["macd_fast"], p["macd_slow"], p["macd_signal"])
+    avg60, avg120 = sma(closes, 60), sma(closes, 120)
+    signals, baseline, seen = [], [], set()
+    for k in range(p["min_history"] - 1, len(closes)):
+        cut = k + 1
+        hit = {"symbol": symbol, "status": None, "reason": ""}
+        decide(hit, lab[:cut], closes[:cut], r[:cut], ma[:cut], line[:cut], sig[:cut], hist[:cut], p)
+        base = {"symbol": symbol, "month": lab[k], "price": closes[k]}
+        base.update(outcome(closes, k))
+        baseline.append(base)
+        kinds = []
+        # only what a scan that month would have shown: a cross that already failed is not an entry
+        if hit["status"] == "ENTRY" and hit.get("entry_month") == lab[k] and (hit["cross_month"], "ENTRY") not in seen:
+            kinds.append("ENTRY")
+        if hit["status"] == "ADD" and hit.get("add_month") == lab[k] and (hit["cross_month"], "ADD") not in seen:
+            kinds.append("ADD")
+        for kind in kinds:
+            seen.add((hit["cross_month"], kind))
+            row = dict(base, kind=kind, cross_month=hit["cross_month"], macd_state=hit["macd_state"],
+                       rsi=_num(r[k]), rsi_ma=_num(ma[k]), min_rsi=hit["min_rsi"])
+            row.update(features(closes, avg60, avg120, k))
+            signals.append(row)
+    return signals, baseline
+
+
+def summarize(rows, label):
+    """Median and hit rate of the forward returns of a group of rows."""
+    out = {"group": label, "signals": len(rows), "stocks": len(set(x["symbol"] for x in rows))}
+    for h in HORIZONS:
+        v = [x["r%d" % h] for x in rows if x.get("r%d" % h) is not None]
+        out["n%d" % h] = len(v)
+        out["median%d" % h] = _median(v)
+        out["win%d" % h] = sum(1 for x in v if x > 0) / float(len(v)) if v else None
+    d = [x["dd%d" % DD_WINDOW] for x in rows if x.get("dd%d" % DD_WINDOW) is not None]
+    out["median_dd%d" % DD_WINDOW] = _median(d)
+    return out
+
+
+def edge(signals, baseline, h=24):
+    """Median of each signal's h-month return minus its own stock's median h-month return over all
+    months: how much better the rule did than buying the same stock at a random month."""
+    per = {}
+    for b in baseline:
+        if b.get("r%d" % h) is not None:
+            per.setdefault(b["symbol"], []).append(b["r%d" % h])
+    med = {k: _median(v) for k, v in per.items()}
+    diff = [x["r%d" % h] - med[x["symbol"]] for x in signals
+            if x.get("r%d" % h) is not None and x["symbol"] in med]
+    return _median(diff)
+
+
+def backtest_report(signals, baseline, split=None):
+    """Summary rows: each kind of signal and the buy-any-month baseline, overall and either side of
+    the split year (in-sample before it, out-of-sample from it)."""
+    periods = [("all", lambda m: True)]
+    if split:
+        cut = "%04d-01" % split
+        periods += [("before %d" % split, lambda m: m < cut), ("from %d" % split, lambda m: m >= cut)]
+    rows = []
+    for name, keep in periods:
+        base = [b for b in baseline if keep(b["month"])]
+        for kind in ("ENTRY", "ADD", "ENTRY+ADD"):
+            sel = [x for x in signals if keep(x["month"]) and (kind == "ENTRY+ADD" or x["kind"] == kind)]
+            row = summarize(sel, "%s %s" % (kind, name))
+            row["edge24"] = edge(sel, base)
+            rows.append(row)
+        row = summarize(base, "any month %s" % name)
+        row["edge24"] = 0.0
+        rows.append(row)
+    last = periods[-1]
+    for i, market in enumerate(MARKETS):
+        sel = [x for x in signals if x["kind"] == "ENTRY" and last[1](x["month"]) and market_rank(x["symbol"]) == i]
+        base = [b for b in baseline if last[1](b["month"]) and market_rank(b["symbol"]) == i]
+        row = summarize(sel, "ENTRY %s %s" % (market, last[0]))
+        row["market"], row["period"] = market, last[0]
+        row["edge24"] = edge(sel, base)
+        row["any_median24"] = summarize(base, "")["median24"]
+        rows.append(row)
+    return rows
+
 # ---------------------------------------------------------------- CLI
 
 def params_from(args):
@@ -467,7 +644,8 @@ def params_from(args):
     return {"rsi": args.rsi, "rsi_ma": args.rsi_ma, "oversold": args.oversold, "lookback": args.lookback,
             "macd_fast": fast, "macd_slow": slow, "macd_signal": sig, "confirm_window": args.confirm_window,
             "retest_tol": args.retest_tol, "max_age": args.max_age, "watch_gap": args.watch_gap,
-            "min_history": args.min_history}
+            "min_history": args.min_history, "macd_mode": args.macd_mode,
+            "cross_zone": args.cross_zone or None, "deep_zone": DEFAULTS["deep_zone"]}
 
 
 def parse_now(text):
@@ -543,8 +721,11 @@ def cmd_scan(args):
     hits, failed = run_scan(pairs, params, args.asof, now)
     counts = {k: sum(1 for h in hits if h["status"] == k) for k in ORDER}
     shown = [h for h in hits if h["status"] in ("ENTRY", "ADD", "WATCH") or (args.show_failed and h["status"] == "FAILED")]
+    history = market_history(getattr(args, "backtest", None), params)
+    for h in shown:
+        h["backtest"] = history.get(MARKETS[market_rank(h["symbol"])])
     doc = {"mode": "monthly", "as_of": args.asof or current_month(now), "params": params,
-           "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "note": NOTE}
+           "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "plan": PLAN, "note": NOTE}
     if not args.no_write:
         d = os.path.dirname(args.out)
         if d:
@@ -558,6 +739,8 @@ def cmd_scan(args):
               % (doc["as_of"], len(pairs), len(failed), ", ".join("%s %d" % (k, counts[k]) for k in ORDER)))
         if args.cmd == "scanrsi":
             print_grouped(shown)
+            print_history(history, shown)
+            print(PLAN)
         else:
             print_rows(shown[:args.show or None])
         print(NOTE)
@@ -585,12 +768,45 @@ def print_grouped(shown):
         if not group:
             continue
         print("\n%s: %d" % (LABEL.get(status, status), len(group)))
-        print("  %-18s %-8s %-8s %10s %-8s %10s %6s %6s  %s" % (
-            "symbol", "cross", "entry", "price", "add", "add price", "RSI", "MA", "MACD"))
+        print("  %-18s %-8s %-10s %-8s %10s %-8s %10s %6s %6s  %s" % (
+            "symbol", "cross", "cross RSI", "entry", "price", "add", "add price", "RSI", "MA", "MACD"))
         for h in group:
-            print("  %-18s %-8s %-8s %10s %-8s %10s %6s %6s  %s" % (
-                h["symbol"], fmt(h["cross_month"]), fmt(h["entry_month"]), fmt(h["entry_price"]),
+            zone = "-" if h.get("cross_rsi") is None else "%s%s" % (h["cross_rsi"], " deep" if h.get("deep") else "")
+            print("  %-18s %-8s %-10s %-8s %10s %-8s %10s %6s %6s  %s" % (
+                h["symbol"], fmt(h["cross_month"]), zone, fmt(h["entry_month"]), fmt(h["entry_price"]),
                 fmt(h["add_month"]), fmt(h["add_price"]), fmt(h["rsi"]), fmt(h["rsi_ma"]), fmt(h["macd_state"])))
+    if any(h.get("deep") for h in shown):
+        print("\ndeep: RSI was still under 35 at the cross, the strongest group in the backtest (few signals).")
+
+
+def market_history(path, params=None):
+    """{market: out-of-sample ENTRY row} from a saved backtest of the same rule, {} when there is none."""
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError) as e:
+        sys.stderr.write("monthly.py: ignoring %s: %s\n" % (path, e))
+        return {}
+    saved = doc.get("params") or {}
+    if params and saved and any(saved.get(k) != params.get(k) for k in params if k in saved):
+        sys.stderr.write("monthly.py: %s was run with other settings, so no backtest lines\n" % path)
+        return {}
+    keep = ("signals", "n24", "median24", "win24", "edge24", "any_median24", "median_dd12", "group", "period")
+    return {r["market"]: dict((k, r.get(k)) for k in keep)
+            for r in doc.get("report", []) if r.get("market")}
+
+
+def print_history(history, shown):
+    markets = [x for x in MARKETS if any(MARKETS[market_rank(h["symbol"])] == x for h in shown)]
+    rows = [(x, history[x]) for x in markets if x in history]
+    if not rows:
+        return
+    print("\nBacktest, same rule, %s:" % (rows[0][1].get("period") or "out of sample"))
+    for market, r in rows:
+        print("  %-10s %4d entries: median 24 months %s (any month %s), up after 24 months %s, "
+              "worst close in the first 12 months %s" % (market, r["n24"], pct(r["median24"]),
+                                                          pct(r["any_median24"]), share(r["win24"]), pct(r["median_dd12"])))
 
 
 def cmd_check(args):
@@ -616,6 +832,61 @@ def cmd_check(args):
     return 0
 
 
+def pct(v):
+    return "-" if v is None else "%+.0f%%" % (v * 100)
+
+
+def share(v):
+    return "-" if v is None else "%.0f%%" % (v * 100)
+
+
+def cmd_backtest(args):
+    params = params_from(args)
+    now = parse_now(args.now)
+    if args.symbols:
+        syms = [x.strip().upper() for x in args.symbols.split(",") if x.strip()]
+    else:
+        syms = read_universe(args.universe, args.limit)
+    signals, baseline, failed = [], [], []
+    for sym in syms:
+        try:
+            bars = load_bars(sym, args.offline) if args.offline else cached_bars(sym, args.cache)
+            months = bucket_months(bars, args.asof, now)
+        except (MonthlyError, ValueError) as e:
+            failed.append({"symbol": sym, "reason": str(e)})
+            continue
+        sg, bl = replay(months, params, sym)
+        if not bl:
+            failed.append({"symbol": sym, "reason": "short history (%d months)" % len(months)})
+        signals += sg
+        baseline += bl
+    rows = backtest_report(signals, baseline, args.split)
+    doc = {"params": params, "split": args.split, "stocks": len(syms) - len(failed), "failed": failed,
+           "report": rows, "signals": signals, "note": BACKTEST_NOTE}
+    out = args.out
+    if out is None and not args.symbols and params == params_from(build_parser().parse_args(["backtest"])):
+        out = DEFAULT_BACKTEST      # the file Scanrsi quotes: only the default rule on a universe
+    if out and not args.no_write:
+        d = os.path.dirname(out)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=1)
+    if args.json:
+        print(json.dumps(doc, indent=1))
+        return 0
+    print("Monthly backtest: %d stocks, %d failed, %d signals, MACD %s, oversold %s"
+          % (doc["stocks"], len(failed), len(signals), params["macd_mode"], params["oversold"]))
+    print("  %-26s %7s %6s %8s %8s %8s %6s %8s %8s" % (
+        "group", "signals", "stocks", "med 12m", "med 24m", "med 36m", "win24", "edge24", "worst12"))
+    for x in rows:
+        print("  %-26s %7d %6d %8s %8s %8s %6s %8s %8s" % (
+            x["group"], x["signals"], x["stocks"], pct(x["median12"]), pct(x["median24"]), pct(x["median36"]),
+            share(x["win24"]), pct(x["edge24"]), pct(x["median_dd12"])))
+    print(BACKTEST_NOTE)
+    return 0
+
+
 def build_parser():
     ap = argparse.ArgumentParser(description="Monthly RSI/MACD reversal screener (trader-monthly).")
     sub = ap.add_subparsers(dest="cmd")
@@ -631,6 +902,9 @@ def build_parser():
         p.add_argument("--max-age", type=int, default=DEFAULTS["max_age"])
         p.add_argument("--watch-gap", type=float, default=DEFAULTS["watch_gap"])
         p.add_argument("--min-history", type=int, default=DEFAULTS["min_history"])
+        p.add_argument("--macd-mode", choices=MACD_MODES, default=DEFAULTS["macd_mode"])
+        p.add_argument("--cross-zone", type=float, default=DEFAULTS["cross_zone"],
+                       help="RSI must still be under this at the cross (buy while still oversold); 0 = no limit")
         p.add_argument("--asof", help="YYYY-MM: use only months before this one")
         p.add_argument("--now", help="pin the clock, UTC 'YYYY-MM-DD HH:MM'")
         p.add_argument("--offline", help="folder of saved tv-EX_TICKER-1M.json / yahoo-SYM-1mo.json files")
@@ -646,10 +920,22 @@ def build_parser():
         p.add_argument("--no-write", action="store_true")
         p.add_argument("--show", type=int, default=show, help="rows to print, 0 = all")
         p.add_argument("--show-failed", action="store_true")
+        p.add_argument("--backtest", default=DEFAULT_BACKTEST, help="saved backtest JSON for the history lines")
 
     scan_args(sub.add_parser("scan"), None, 50)
     # one word: every match from the screener universe, grouped by status
     scan_args(sub.add_parser("scanrsi"), DEFAULT_UNIVERSE, 0)
+
+    b = sub.add_parser("backtest")
+    common(b)
+    b.add_argument("--universe", default=DEFAULT_UNIVERSE)
+    b.add_argument("--symbols")
+    b.add_argument("--limit", type=int, default=300)
+    b.add_argument("--cache", default=DEFAULT_CACHE, help="folder of saved Yahoo files, filled as it goes")
+    b.add_argument("--split", type=int, default=2015, help="out-of-sample from this year")
+    b.add_argument("--out", help="JSON file for the report and every signal (default %s, written only by a "
+                                  "universe run with the default rule)" % DEFAULT_BACKTEST)
+    b.add_argument("--no-write", action="store_true")
 
     c = sub.add_parser("check")
     common(c)
@@ -665,6 +951,8 @@ def main(argv=None):
             return cmd_scan(args)
         if args.cmd == "check":
             return cmd_check(args)
+        if args.cmd == "backtest":
+            return cmd_backtest(args)
         build_parser().print_help()
         return 1
     except (MonthlyError, OSError, ValueError) as e:

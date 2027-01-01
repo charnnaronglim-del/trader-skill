@@ -3,20 +3,23 @@ name: trader-monthly
 description: >-
   Monthly Screener. Finds stocks worldwide whose monthly RSI(14) was oversold
   (under 30) and has just crossed back up through its own average (SMA of RSI,
-  14), with MACD(12,26,9) turning up as the confirmation. Uses the TradingView
+  14) while still low (under 40; under 35 is marked deep), for long-term
+  investors, with MACD(12,26,9) shown alongside. Uses the TradingView
   MCP screener to pick the universe (Thailand first, then the US and Hong
   Kong; Japan, China, Europe, India, Singapore, Taiwan, Korea and Australia
   on request), pulls full monthly
   history and computes the signals in plain Python on completed months only.
-  Reports ENTRY (RSI cross confirmed by MACD), ADD (a retest of the RSI
-  average that held), WATCH, and FAILED (RSI closed back under its average),
-  then writes trader/monthly_watchlist.json. Use when the user says "monthly
+  Reports ENTRY (the RSI cross), ADD (a retest of the RSI average that held),
+  WATCH, and FAILED (RSI closed back under its average: stop adding, not sell),
+  with each market's backtest record and a hold-24-to-36-months plan, then
+  writes trader/monthly_watchlist.json. Also backtests the rule month by month
+  on full histories ("backtest", "ทดสอบย้อนหลัง"). Use when the user says "monthly
   scan", "สแกนรายเดือน", "หาหุ้นกราฟเดือน", "RSI oversold monthly", "RSI ตัดเส้น
   ค่าเฉลี่ยกราฟเดือน", "monthly RSI MACD", "find monthly reversals", "หุ้นทั่วโลก
   oversold", or wants swing or position entries rather than day trades.
   Also use it whenever the user types the one-word command "Scanrsi" (any
   case, "scanrsi", "Scan RSI"): run the whole workflow and list every match.
-argument-hint: "[Scanrsi | scan --universe FILE | scan --symbols A,B | check SYMBOL]"
+argument-hint: "[Scanrsi | scan --universe FILE | scan --symbols A,B | check SYMBOL | backtest]"
 ---
 
 # trader-monthly
@@ -36,10 +39,15 @@ python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --universe trader/monthly_universe
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --symbols NASDAQ:AAPL,SET:PTT,TSE:7203   # a few stocks, no MCP needed
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" scan --input trader/monthly_ohlcv              # re-check with TradingView bars (max 300)
 python3 "${CLAUDE_SKILL_DIR}/monthly.py" check SET:PTT                                  # 12 months of RSI / MA / MACD
+python3 "${CLAUDE_SKILL_DIR}/monthly.py" backtest --universe trader/monthly_study_universe.txt --limit 1000
 ```
 
 Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
---confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36`,
+--confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36
+--macd-mode none|any|confirmed --cross-zone 40` (none, the default, buys at the RSI
+cross; any and confirmed wait for MACD as the first version did; cross-zone is the
+highest RSI the cross may come at, 0 = any), `--backtest PATH` (the saved
+backtest Scanrsi quotes, default `trader/monthly_backtest.json`),
 `--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
 (UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
 `--show N` (0 = all), `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
@@ -51,23 +59,29 @@ All on completed monthly bars. The month still trading is never used: a month
 counts as finished only once every exchange from UTC-12 eastward has closed it.
 
 1. **Oversold.** RSI(14) closed under 30 in the cross month or the 6 months before.
-2. **RSI cross.** RSI closes above its average (SMA of RSI, 14) after closing at or under it the month before.
-3. **MACD confirms** within 2 months either side of the cross: the MACD line
+2. **RSI cross, still low.** RSI closes above its average (SMA of RSI, 14) after closing at or under
+   it the month before, and is still under 40 that month (`--cross-zone 40`, `0` for no limit): the buy
+   comes while the crowd is still selling. Under 35 at the cross is marked `deep`, the strongest group
+   in the backtest. A cross at 45 after a bounce is not an entry.
+3. **MACD**, within 2 months either side of the cross, is reported: the MACD line
    crosses above its signal line (`confirmed`), or the histogram is negative
-   but rose two months in a row (`early`). A MACD cross older than that does not count.
-4. **ENTRY** at the close of the later of the cross month and the MACD month,
-   so the entry price is one that existed at the time.
+   but rose two months in a row (`early`), else `none`. The default does not wait
+   for it, because waiting cost return in the backtest. `--macd-mode any` (or
+   `confirmed`) waits for it, as the first version did.
+4. **ENTRY** at the close of the cross month (with `--macd-mode any`, the later
+   of the cross month and the MACD month), so the entry price existed at the time.
 5. **ADD** (the retest) after the entry: RSI dips from the month before and
-   closes 0 to 3 points above its average. The second buy point.
-6. **FAILED** when any later month closes with RSI under its average.
+   closes 0 to 3 points above its average. An optional top-up, not a better price on average.
+6. **FAILED** when any later month closes with RSI under its average. This means stop
+   adding, not sell: most entries do it within two years, and selling there lost return.
 
 | status | meaning |
 | --- | --- |
-| `ENTRY` | RSI cross confirmed by MACD, no retest yet |
+| `ENTRY` | RSI crossed up after being oversold, no retest yet |
 | `ADD` | the retest held: RSI pulled back to its average and stayed above |
-| `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up, or RSI crossed and MACD has not had its 2 months yet |
-| `FAILED` | RSI closed back under its average after the cross |
-| `NONE` | nothing, or a cross older than 6 months, or a cross MACD never confirmed |
+| `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up (when waiting for MACD, also a cross still waiting for it) |
+| `FAILED` | RSI closed back under its average after the cross: stop adding, do not sell on it |
+| `NONE` | nothing, a cross above the cross zone, or a cross older than 6 months (when waiting for MACD, also a cross MACD never confirmed) |
 
 The indicators match TradingView's own `ta.rsi`, `ta.sma` and `ta.macd` (Wilder
 RSI, SMA-seeded EMA) on raw, split-adjusted closes over the full history. On
@@ -87,9 +101,10 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    Yahoo is blocked: fetch those with `mcp-tv-get-ohlcv` (step 5) as the TradingView
    quota allows and keep the files in `trader/monthly_ohlcv/` between runs (up to 300 files).
 4. Show the user one table per status with every row: symbol, cross month,
-   entry month and price, add month and price, RSI / MA, MACD state. Give the
-   counts first (scanned, failed, ENTRY, ADD, WATCH). If nothing matched, say
-   so plainly: that is a normal answer for a monthly rule.
+   RSI at the cross (and `deep`), entry month and price, add month and price, RSI / MA, MACD state. Give the
+   counts first (scanned, failed, ENTRY, ADD, WATCH). Then the backtest lines the
+   command prints for each market in the hits, and the plan (see "Backtest and the
+   plan"). If nothing matched, say so plainly: that is a normal answer for a monthly rule.
 5. Keep the results on `main` at once, whatever branch you work on: commit
    only `trader/monthly_universe.txt`, `trader/monthly_watchlist.json` and
    `trader/monthly_ohlcv/` (if it exists) straight to `main`, never code with
@@ -109,6 +124,36 @@ When the user types **Scanrsi**, do the whole job without asking anything:
 
 `scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
 universe file.
+
+## Backtest and the plan
+
+`backtest` replays the rule as if each month were the last one closed. The
+indicators only look back, so what it sees at a month is exactly what a scan
+run then would have seen. It records every fresh ENTRY and ADD with the price
+change 12, 24 and 36 months later and the worst close in the first 12 months,
+against buying the same stocks at any month, split into in-sample (before
+`--split 2015`) and out-of-sample years, and by market. Full Yahoo histories are
+cached in `trader/monthly_bars/` (git-ignored). The summary and every signal go
+to `trader/monthly_backtest.json`, which Scanrsi reads for its history lines.
+The findings and their caveats are written up in `trader/monthly_backtest.md`:
+rerun the backtest and update that file when the rule changes.
+
+What the 2027-01 run found, and so the plan for a long-term investor:
+
+- Buy while RSI is still low: requiring the cross under 40 raised the out-of-sample
+  median 24-month return from +8% to +13% (up 66% of the time) and helped in every
+  market and both periods; under 35 did better still on few signals. This is the
+  user's own reading of RSI (the crowd is still selling), and the data agreed.
+- Buying at the RSI cross matched or beat waiting for MACD, in both periods, so MACD is shown, not waited for.
+- ADD is a second buy about as good as the first under this rule.
+- Hold 24 to 36 months. FAILED is noise on a monthly chart: selling there cut the
+  median 24-month return by 19 to 35 points.
+- Before 2015 it did best in market-wide selloffs; from 2015 the worst run was Hong Kong in 2021 to 2024.
+- Trend, drawdown, breadth and index filters helped in one period and hurt in
+  the other, so none is used.
+
+When quoting it, always add that the stocks are today's survivors, returns are
+price only (no dividends), and a backtest is a record, not a forecast.
 
 ## The workflow (with the TradingView MCP)
 
@@ -154,9 +199,13 @@ Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo dir
 | --- | --- |
 | `trader/monthly_universe.txt` | written by Claude from the screener, read by `scan --universe` |
 | `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
-| `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` |
+| `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` (each with its market's `backtest` row), `plan` |
+| `trader/monthly_study_universe.txt` | the backtest universe: the screener universe plus SET50, large US stocks and Hang Seng members |
+| `trader/monthly_backtest.json`, `.md` | the backtest summary and signals, and the write-up |
+| `trader/monthly_bars/` | cached Yahoo histories, git-ignored |
 
-All three are committed straight to `main` after each scan, so past scans stay on GitHub.
+The first three are committed straight to `main` after each scan, so past scans stay on GitHub;
+the backtest files go the same way after a backtest run.
 
 It never touches `trader/watchlist.json`, so the day-trading skills are unaffected.
 
@@ -165,7 +214,8 @@ It never touches `trader/watchlist.json`, so the day-trading skills are unaffect
 - Say "matched the monthly rule", never "a buy" or "a winner".
 - Give the month and the price of every signal, and say the data source.
 - Monthly bars move slowly: a signal stays valid for months, and so does a mistake.
-- Never print a P&L, a return or a profit figure, and never promise the setup works.
+- Never print a P&L or a profit figure for the user, and never promise the setup works. The only
+  return figures are the backtest's, always as a past record with its caveats, never as a forecast.
 
 ## Safety
 
