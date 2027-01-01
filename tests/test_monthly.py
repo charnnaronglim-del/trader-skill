@@ -168,7 +168,7 @@ class Table(unittest.TestCase):
 
     def go(self, n=None, **params):
         n = n or self.n
-        p = dict(m.DEFAULTS, macd_mode="any")   # these rows test the rule that waits for MACD
+        p = dict(m.DEFAULTS, macd_mode="any", cross_zone=None)   # the first rule: waits for MACD, any cross RSI
         p.update(params)
         hit = m.evaluate([], {}, "SET:TEST", "SET")
         return m.decide(hit, self.lab[:n], self.closes[:n], self.r[:n], self.ma[:n],
@@ -326,10 +326,26 @@ class Table(unittest.TestCase):
         self.cross(35, 32, after=60.0)
         self.macd_cross(37)
         hit = m.decide(m.evaluate([], {}, "SET:TEST", "SET"), self.lab, self.closes, self.r, self.ma,
-                       self.line, self.sig, self.hist, dict(m.DEFAULTS))
+                       self.line, self.sig, self.hist, dict(m.DEFAULTS, cross_zone=None))
         self.assertEqual((hit["status"], hit["entry_month"], hit["entry_price"], hit["macd_state"]),
                          ("ENTRY", "M35", 135.0, "confirmed"))
         self.assertEqual(m.DEFAULTS["macd_mode"], "none")
+
+    def test_default_cross_must_come_while_rsi_is_still_low(self):
+        self.ma = [30.0] * self.n
+        self.cross(35, 32, after=38.0)
+        self.r[34] = 29.0
+        hit = m.decide(m.evaluate([], {}, "SET:TEST", "SET"), self.lab, self.closes, self.r, self.ma,
+                       self.line, self.sig, self.hist, dict(m.DEFAULTS))
+        self.assertEqual((hit["status"], hit["cross_rsi"], hit["deep"]), ("ENTRY", 38.0, False))
+        self.r[35:] = [33.0] * (self.n - 35)
+        hit = m.decide(m.evaluate([], {}, "SET:TEST", "SET"), self.lab, self.closes, self.r, self.ma,
+                       self.line, self.sig, self.hist, dict(m.DEFAULTS))
+        self.assertEqual((hit["status"], hit["deep"]), ("ENTRY", True))
+        self.r[35:] = [45.0] * (self.n - 35)
+        hit = m.decide(m.evaluate([], {}, "SET:TEST", "SET"), self.lab, self.closes, self.r, self.ma,
+                       self.line, self.sig, self.hist, dict(m.DEFAULTS))
+        self.assertNotIn(hit["status"], ("ENTRY", "ADD"))
 
 class Data(unittest.TestCase):
     def test_yahoo_symbols(self):
@@ -371,7 +387,7 @@ class Data(unittest.TestCase):
 
     def test_hits_list_thai_stocks_first_within_a_status(self):
         bars = m.bars_from_tv(read(PTT))
-        params = dict(m.DEFAULTS, oversold=40)
+        params = dict(m.DEFAULTS, oversold=40, cross_zone=None)
         pairs = [(sym, bars) for sym in ("HKEX:700", "NASDAQ:AAPL", "SET:PTT")]
         hits, failed = m.run_scan(pairs, params, "2009-06", None)
         self.assertEqual(failed, [])
@@ -412,7 +428,7 @@ class Cli(unittest.TestCase):
 
     def test_scan_offline_entry_exits_0_and_writes_json(self):
         code, out, err = run(["scan", "--symbols", "SET:PTT,NASDAQ:AAPL", "--offline", HERE, "--asof", "2009-06",
-                              "--oversold", "40", "--out", self.out])
+                              "--oversold", "40", "--cross-zone", "0", "--out", self.out])
         self.assertEqual(code, 0, err)
         doc = read(self.out)
         for k in ("mode", "as_of", "params", "scanned", "failed", "counts", "hits"):
@@ -436,7 +452,7 @@ class Cli(unittest.TestCase):
 
     def test_scan_input_dir(self):
         shutil.copy(PTT, self.d)
-        code, out, err = run(["scan", "--input", self.d, "--asof", "2009-06", "--oversold", "40", "--json", "--no-write"])
+        code, out, err = run(["scan", "--input", self.d, "--asof", "2009-06", "--oversold", "40", "--cross-zone", "0", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["hits"][0]["symbol"], "SET:PTT")
 
@@ -457,16 +473,16 @@ class Cli(unittest.TestCase):
         uni = os.path.join(self.d, "u.txt")
         with open(uni, "w", encoding="utf-8") as fh:
             fh.write("SET:PTT|PTT|1\n")
-        code, out, err = run(["scanrsi", "--universe", uni, "--offline", HERE, "--asof", "2009-06",
-                              "--oversold", "40", "--out", self.out])
+        code, out, err = run(["scanrsi", "--backtest", "", "--universe", uni, "--offline", HERE, "--asof", "2009-06",
+                              "--oversold", "40", "--cross-zone", "0", "--out", self.out])
         self.assertEqual(code, 0, err)
         self.assertIn("ENTRY (", out)
         self.assertIn("SET:PTT", out)
         self.assertEqual(read(self.out)["hits"][0]["status"], "ENTRY")
 
     def test_scanrsi_symbols_win_over_the_default_universe(self):
-        code, out, err = run(["scanrsi", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
-                              "--oversold", "40", "--json", "--no-write"])
+        code, out, err = run(["scanrsi", "--backtest", "", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
+                              "--oversold", "40", "--cross-zone", "0", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["scanned"], 1)
 
@@ -475,8 +491,8 @@ class Cli(unittest.TestCase):
         uni = os.path.join(self.d, "u.txt")
         with open(uni, "w", encoding="utf-8") as fh:
             fh.write("NASDAQ:AAPL|Apple|1\nSET:PTT|PTT|1\n")
-        code, out, err = run(["scanrsi", "--input", self.d, "--universe", uni, "--offline", self.d,
-                              "--asof", "2009-06", "--oversold", "40", "--json", "--no-write"])
+        code, out, err = run(["scanrsi", "--backtest", "", "--input", self.d, "--universe", uni, "--offline", self.d,
+                              "--asof", "2009-06", "--oversold", "40", "--cross-zone", "0", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
         self.assertEqual(doc["scanned"], 2)
@@ -485,7 +501,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(doc["failed"], [{"symbol": "NASDAQ:AAPL", "reason": "no offline file"}])
 
     def test_scanrsi_without_a_universe_file_is_one_plain_error(self):
-        code, out, err = run(["scanrsi", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])
+        code, out, err = run(["scanrsi", "--backtest", "", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])
         self.assertEqual(code, 1)
         self.assertIn("run the TradingView screener first", err)
 
@@ -498,7 +514,7 @@ class Backtest(unittest.TestCase):
 
     def test_each_signal_is_what_a_scan_at_that_month_would_have_said(self):
         months = self.months()
-        p = {"oversold": 40.0}
+        p = {"oversold": 40.0, "cross_zone": None}
         signals, baseline = m.replay(months, p, "SET:PTT")
         self.assertTrue(signals)
         self.assertEqual(len(baseline), len(months) - m.DEFAULTS["min_history"] + 1)
@@ -510,7 +526,7 @@ class Backtest(unittest.TestCase):
             self.assertEqual(s["price"], months[k]["close"])
 
     def test_the_2009_entry_is_found_and_not_repeated(self):
-        signals, _ = m.replay(self.months(), {"oversold": 40.0}, "SET:PTT")
+        signals, _ = m.replay(self.months(), {"oversold": 40.0, "cross_zone": None}, "SET:PTT")
         entries = [s for s in signals if s["kind"] == "ENTRY"]
         self.assertIn("2009-05", [s["month"] for s in entries])
         crosses = [s["cross_month"] for s in entries]
@@ -550,11 +566,13 @@ class Backtest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, d)
         bt, out = os.path.join(d, "bt.json"), os.path.join(d, "w.json")
         with open(bt, "w") as fh:
-            json.dump({"report": [{"group": "ENTRY Thailand from 2015", "market": "Thailand", "signals": 9, "n24": 8,
+            json.dump({"params": dict(m.DEFAULTS, oversold=40.0, cross_zone=None),
+                       "report": [{"group": "ENTRY Thailand from 2015", "market": "Thailand", "period": "from 2015",
+                                   "signals": 9, "n24": 8,
                                    "median24": 0.07, "win24": 0.55, "edge24": 0.1, "any_median24": -0.03,
                                    "median_dd12": -0.14}]}, fh)
         code, text, err = run(["scanrsi", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
-                               "--oversold", "40", "--backtest", bt, "--out", out])
+                               "--oversold", "40", "--cross-zone", "0", "--backtest", bt, "--out", out])
         self.assertEqual(code, 0, err)
         self.assertIn("Thailand      8 entries: median 24 months +7% (any month -3%)", text)
         self.assertIn("FAILED means stop adding, not sell", text)
@@ -565,11 +583,89 @@ class Backtest(unittest.TestCase):
     def test_scan_without_a_saved_backtest_still_works(self):
         self.assertEqual(m.market_history(os.path.join(HERE, "missing.json")), {})
 
+    def test_a_backtest_of_another_rule_or_a_broken_file_gives_no_history(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        bt = os.path.join(d, "bt.json")
+        with open(bt, "w") as fh:
+            json.dump({"params": dict(m.DEFAULTS, macd_mode="any"), "report": [{"market": "US"}]}, fh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(m.market_history(bt, dict(m.DEFAULTS)), {})
+            self.assertIn("other settings", err.getvalue())
+            self.assertEqual(list(m.market_history(bt, dict(m.DEFAULTS, macd_mode="any"))), ["US"])
+            with open(bt, "w") as fh:
+                fh.write("{broken")
+            self.assertEqual(m.market_history(bt, dict(m.DEFAULTS)), {})
+
+    def test_replay_skips_an_entry_a_scan_would_show_as_failed(self):
+        # MACD-waiting mode: RSI crosses, fails the next month, MACD confirms the month after
+        closes = [100.0] * 60
+        months = [{"month": "2000-%02d" % (i % 12 + 1) if False else "%04d-%02d" % (2000 + i // 12, i % 12 + 1),
+                   "close": c} for i, c in enumerate(closes)]
+        r = [45.0] * 60
+        ma = [50.0] * 60
+        line, sig, hist = [-1.0] * 60, [0.0] * 60, [-1.0] * 60
+        r[50], r[53], r[54] = 25.0, 55.0, 40.0
+        for i in range(55, 60):
+            r[i] = 40.0
+        for i in range(55, 60):
+            line[i], hist[i] = 1.0, 1.0
+        lab = [x["month"] for x in months]
+        p = dict(m.DEFAULTS, macd_mode="any", cross_zone=None)
+        hit = m.decide({"status": None, "reason": ""}, lab[:56], closes[:56], r[:56], ma[:56], line[:56],
+                       sig[:56], hist[:56], p)
+        self.assertEqual((hit["status"], hit["entry_month"]), ("FAILED", lab[55]))
+        old = (m.rma_rsi, m.sma, m.macd)
+        m.rma_rsi = lambda c, n=14: r
+        m.sma = lambda x, n: ma if x is r else [None] * len(x)
+        m.macd = lambda c, *a: (line, sig, hist)
+        try:
+            signals, _ = m.replay(months, p, "X")
+        finally:
+            m.rma_rsi, m.sma, m.macd = old
+        self.assertEqual([s for s in signals if s["kind"] == "ENTRY"], [])
+
+    def test_hong_kong_history_header_names_the_period(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            m.print_history({"Hong Kong": {"group": "ENTRY Hong Kong from 2015", "period": "from 2015", "n24": 5,
+                                           "median24": 0.0, "any_median24": 0.0, "win24": 0.5, "median_dd12": -0.1}},
+                            [{"symbol": "HKEX:700"}])
+        self.assertIn("Backtest, same rule, from 2015:", out.getvalue())
+
+    def test_a_broken_cache_file_is_fetched_again(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        with open(os.path.join(d, "yahoo-PTT.BK-1mo.json"), "w") as fh:
+            fh.write("{broken")
+        doc = {"chart": {"result": [{"meta": {"dataGranularity": "1mo"}, "timestamp": [ts(2020, 1, 1)],
+                                      "indicators": {"quote": [{"close": [5.0]}]}}]}}
+        old = m.yahoo_get
+        m.yahoo_get = lambda path: json.dumps(doc)
+        try:
+            self.assertEqual(m.cached_bars("SET:PTT", d), [{"t": ts(2020, 1, 1), "c": 5.0}])
+        finally:
+            m.yahoo_get = old
+        self.assertEqual(read(os.path.join(d, "yahoo-PTT.BK-1mo.json")), doc)
+
+    def test_ad_hoc_backtest_does_not_overwrite_the_saved_report(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        cwd = os.getcwd()
+        os.chdir(d)
+        try:
+            code, text, err = run(["backtest", "--symbols", "SET:PTT", "--offline", HERE, "--now", NOW])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 0, err)
+        self.assertFalse(os.path.exists(os.path.join(d, m.DEFAULT_BACKTEST)))
+
     def test_cli_offline(self):
         out = os.path.join(tempfile.mkdtemp(), "bt.json")
         self.addCleanup(shutil.rmtree, os.path.dirname(out))
         code, text, err = run(["backtest", "--symbols", "SET:PTT,NASDAQ:AAPL", "--offline", HERE, "--now", NOW,
-                               "--oversold", "40", "--out", out])
+                               "--oversold", "40", "--cross-zone", "0", "--out", out])
         self.assertEqual(code, 0, err)
         self.assertIn("survivors", text)
         doc = read(out)

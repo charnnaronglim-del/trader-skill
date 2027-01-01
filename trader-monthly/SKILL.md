@@ -3,7 +3,8 @@ name: trader-monthly
 description: >-
   Monthly Screener. Finds stocks worldwide whose monthly RSI(14) was oversold
   (under 30) and has just crossed back up through its own average (SMA of RSI,
-  14), for long-term investors, with MACD(12,26,9) shown alongside. Uses the TradingView
+  14) while still low (under 40; under 35 is marked deep), for long-term
+  investors, with MACD(12,26,9) shown alongside. Uses the TradingView
   MCP screener to pick the universe (Thailand first, then the US and Hong
   Kong; Japan, China, Europe, India, Singapore, Taiwan, Korea and Australia
   on request), pulls full monthly
@@ -43,8 +44,9 @@ python3 "${CLAUDE_SKILL_DIR}/monthly.py" backtest --universe trader/monthly_stud
 
 Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
 --confirm-window 2 --retest-tol 3 --max-age 6 --watch-gap 5 --min-history 36
---macd-mode none|any|confirmed` (none, the default, buys at the RSI cross; any and
-confirmed wait for MACD as the first version did), `--backtest PATH` (the saved
+--macd-mode none|any|confirmed --cross-zone 40` (none, the default, buys at the RSI
+cross; any and confirmed wait for MACD as the first version did; cross-zone is the
+highest RSI the cross may come at, 0 = any), `--backtest PATH` (the saved
 backtest Scanrsi quotes, default `trader/monthly_backtest.json`),
 `--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
 (UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
@@ -57,7 +59,10 @@ All on completed monthly bars. The month still trading is never used: a month
 counts as finished only once every exchange from UTC-12 eastward has closed it.
 
 1. **Oversold.** RSI(14) closed under 30 in the cross month or the 6 months before.
-2. **RSI cross.** RSI closes above its average (SMA of RSI, 14) after closing at or under it the month before.
+2. **RSI cross, still low.** RSI closes above its average (SMA of RSI, 14) after closing at or under
+   it the month before, and is still under 40 that month (`--cross-zone 40`, `0` for no limit): the buy
+   comes while the crowd is still selling. Under 35 at the cross is marked `deep`, the strongest group
+   in the backtest. A cross at 45 after a bounce is not an entry.
 3. **MACD**, within 2 months either side of the cross, is reported: the MACD line
    crosses above its signal line (`confirmed`), or the histogram is negative
    but rose two months in a row (`early`), else `none`. The default does not wait
@@ -74,9 +79,9 @@ counts as finished only once every exchange from UTC-12 eastward has closed it.
 | --- | --- |
 | `ENTRY` | RSI crossed up after being oversold, no retest yet |
 | `ADD` | the retest held: RSI pulled back to its average and stayed above |
-| `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up (with `--macd-mode any`, also a cross still waiting for MACD) |
+| `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up (when waiting for MACD, also a cross still waiting for it) |
 | `FAILED` | RSI closed back under its average after the cross: stop adding, do not sell on it |
-| `NONE` | nothing, or a cross older than 6 months (with `--macd-mode any`, also a cross MACD never confirmed) |
+| `NONE` | nothing, a cross above the cross zone, or a cross older than 6 months (when waiting for MACD, also a cross MACD never confirmed) |
 
 The indicators match TradingView's own `ta.rsi`, `ta.sma` and `ta.macd` (Wilder
 RSI, SMA-seeded EMA) on raw, split-adjusted closes over the full history. On
@@ -96,7 +101,7 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    Yahoo is blocked: fetch those with `mcp-tv-get-ohlcv` (step 5) as the TradingView
    quota allows and keep the files in `trader/monthly_ohlcv/` between runs (up to 300 files).
 4. Show the user one table per status with every row: symbol, cross month,
-   entry month and price, add month and price, RSI / MA, MACD state. Give the
+   RSI at the cross (and `deep`), entry month and price, add month and price, RSI / MA, MACD state. Give the
    counts first (scanned, failed, ENTRY, ADD, WATCH). Then the backtest lines the
    command prints for each market in the hits, and the plan (see "Backtest and the
    plan"). If nothing matched, say so plainly: that is a normal answer for a monthly rule.
@@ -135,13 +140,15 @@ rerun the backtest and update that file when the rule changes.
 
 What the 2027-01 run found, and so the plan for a long-term investor:
 
-- Buying at the RSI cross beat waiting for MACD, in both periods.
-- ENTRY beat ADD: a retest is not a better price on average, so ADD is an optional top-up.
+- Buy while RSI is still low: requiring the cross under 40 raised the out-of-sample
+  median 24-month return from +8% to +13% (up 66% of the time) and helped in every
+  market and both periods; under 35 did better still on few signals. This is the
+  user's own reading of RSI (the crowd is still selling), and the data agreed.
+- Buying at the RSI cross matched or beat waiting for MACD, in both periods, so MACD is shown, not waited for.
+- ADD is a second buy about as good as the first under this rule.
 - Hold 24 to 36 months. FAILED is noise on a monthly chart: selling there cut the
-  median 24-month return by about 15 points.
-- The rule times a stock rather than picking good ones: it beat buying the same
-  stock at a random month, but not buying any stock at any month.
-- It did best in market-wide selloffs, and worst in Hong Kong from 2021.
+  median 24-month return by 19 to 35 points.
+- Before 2015 it did best in market-wide selloffs; from 2015 the worst run was Hong Kong in 2021 to 2024.
 - Trend, drawdown, breadth and index filters helped in one period and hurt in
   the other, so none is used.
 
