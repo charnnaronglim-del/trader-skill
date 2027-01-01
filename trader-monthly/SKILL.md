@@ -102,19 +102,20 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    quota allows and keep the files in `trader/monthly_ohlcv/` between runs (up to 300 files).
 4. Show the user one table per status with every row: symbol, cross month,
    RSI at the cross (and `deep`), entry month and price, add month and price, RSI / MA, MACD state. Give the
-   counts first (scanned, failed, ENTRY, ADD, WATCH). Then the backtest lines the
+   counts first (scanned, failed, ENTRY, ADD, WATCH). Then the numbered list
+   "ลำดับความน่าสนใจ" (order of interest) the command prints, then the backtest lines the
    command prints for each market in the hits, and the plan (see "Backtest and the
    plan"). If nothing matched, say so plainly: that is a normal answer for a monthly rule.
 5. Keep the results on `main` at once, whatever branch you work on: commit
-   only `trader/monthly_universe.txt`, `trader/monthly_watchlist.json` and
-   `trader/monthly_ohlcv/` (if it exists) straight to `main`, never code with
+   only `trader/monthly_universe.txt`, `trader/monthly_watchlist.json`,
+   `trader/monthly_report.md` and `trader/monthly_ohlcv/` (if it exists) straight to `main`, never code with
    them, as `scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)`:
 
    ```bash
    W=$(mktemp -d) && git fetch -q origin main && git worktree add -q "$W" origin/main
-   mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json "$W/trader/"
+   mkdir -p "$W/trader" && cp -r trader/monthly_universe.txt trader/monthly_watchlist.json trader/monthly_report.md "$W/trader/"
    [ -d trader/monthly_ohlcv ] && mkdir -p "$W/trader/monthly_ohlcv" && cp trader/monthly_ohlcv/*.json "$W/trader/monthly_ohlcv/"
-   git -C "$W" add trader/monthly_universe.txt trader/monthly_watchlist.json trader/monthly_ohlcv/*.json && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
+   git -C "$W" add trader/monthly_universe.txt trader/monthly_watchlist.json trader/monthly_report.md trader/monthly_ohlcv/*.json && git -C "$W" commit -qm "scan: monthly YYYY-MM (ENTRY n, ADD n, WATCH n)" && git -C "$W" push -q origin HEAD:main
    git worktree remove --force "$W"
    ```
 
@@ -123,7 +124,23 @@ When the user types **Scanrsi**, do the whole job without asking anything:
    line. Do this after every scan, `scan` included, not only Scanrsi.
 
 `scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
-universe file.
+universe file. It also writes `trader/monthly_report.md` (`--report PATH`), the
+homework list: the buy signals in order of interest, the market record, the plan.
+
+**Order of interest** (from the backtest): ENTRY and ADD first (ADD did about as
+well), a `deep` cross first, then the lower the RSI at the cross (the result rose
+steadily as it fell), then the newer cross, then Thailand, US, Hong Kong. WATCH
+after, closest to its cross first. FAILED is left out. Each row shows the change
+since the entry price, so a signal that has already run is easy to see.
+
+## Automatic monthly run
+
+A scheduled task runs Scanrsi on the 2nd of every month at 09:17 Bangkok time,
+once every exchange has closed the month: refresh the screener universe (if the
+TradingView MCP is there; otherwise keep the last one), run
+`scanrsi --input DIR` with saved TradingView bars only for stocks Yahoo has too
+little history for, commit the results to `main`, and report the ranked list in
+Thai, Thailand first within a tie. The user does the homework from there.
 
 ## Backtest and the plan
 
@@ -199,7 +216,8 @@ Without the MCP: `scan --symbols` with TradingView-style symbols reads Yahoo dir
 | --- | --- |
 | `trader/monthly_universe.txt` | written by Claude from the screener, read by `scan --universe` |
 | `trader/monthly_ohlcv/*.json` | optional saved TradingView bars for `scan --input` |
-| `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` (each with its market's `backtest` row), `plan` |
+| `trader/monthly_watchlist.json` | `mode`, `as_of`, `params`, `scanned`, `failed`, `counts`, `hits[]` (each with its market's `backtest` row), `ranked[]`, `plan` |
+| `trader/monthly_report.md` | the homework list Scanrsi writes: ranked signals, market record, plan |
 | `trader/monthly_study_universe.txt` | the backtest universe: the screener universe plus SET50, large US stocks and Hang Seng members |
 | `trader/monthly_backtest.json`, `.md` | the backtest summary and signals, and the write-up |
 | `trader/monthly_bars/` | cached Yahoo histories, git-ignored |

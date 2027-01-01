@@ -473,7 +473,7 @@ class Cli(unittest.TestCase):
         uni = os.path.join(self.d, "u.txt")
         with open(uni, "w", encoding="utf-8") as fh:
             fh.write("SET:PTT|PTT|1\n")
-        code, out, err = run(["scanrsi", "--backtest", "", "--universe", uni, "--offline", HERE, "--asof", "2009-06",
+        code, out, err = run(["scanrsi", "--backtest", "", "--report", "", "--universe", uni, "--offline", HERE, "--asof", "2009-06",
                               "--oversold", "40", "--cross-zone", "0", "--out", self.out])
         self.assertEqual(code, 0, err)
         self.assertIn("ENTRY (", out)
@@ -481,7 +481,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(read(self.out)["hits"][0]["status"], "ENTRY")
 
     def test_scanrsi_symbols_win_over_the_default_universe(self):
-        code, out, err = run(["scanrsi", "--backtest", "", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
+        code, out, err = run(["scanrsi", "--backtest", "", "--report", "", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
                               "--oversold", "40", "--cross-zone", "0", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["scanned"], 1)
@@ -491,7 +491,7 @@ class Cli(unittest.TestCase):
         uni = os.path.join(self.d, "u.txt")
         with open(uni, "w", encoding="utf-8") as fh:
             fh.write("NASDAQ:AAPL|Apple|1\nSET:PTT|PTT|1\n")
-        code, out, err = run(["scanrsi", "--backtest", "", "--input", self.d, "--universe", uni, "--offline", self.d,
+        code, out, err = run(["scanrsi", "--backtest", "", "--report", "", "--input", self.d, "--universe", uni, "--offline", self.d,
                               "--asof", "2009-06", "--oversold", "40", "--cross-zone", "0", "--json", "--no-write"])
         self.assertEqual(code, 0, err)
         doc = json.loads(out)
@@ -501,7 +501,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(doc["failed"], [{"symbol": "NASDAQ:AAPL", "reason": "no offline file"}])
 
     def test_scanrsi_without_a_universe_file_is_one_plain_error(self):
-        code, out, err = run(["scanrsi", "--backtest", "", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])
+        code, out, err = run(["scanrsi", "--backtest", "", "--report", "", "--universe", os.path.join(self.d, "none.txt"), "--no-write"])
         self.assertEqual(code, 1)
         self.assertIn("run the TradingView screener first", err)
 
@@ -571,7 +571,7 @@ class Backtest(unittest.TestCase):
                                    "signals": 9, "n24": 8,
                                    "median24": 0.07, "win24": 0.55, "edge24": 0.1, "any_median24": -0.03,
                                    "median_dd12": -0.14}]}, fh)
-        code, text, err = run(["scanrsi", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
+        code, text, err = run(["scanrsi", "--report", "", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
                                "--oversold", "40", "--cross-zone", "0", "--backtest", bt, "--out", out])
         self.assertEqual(code, 0, err)
         self.assertIn("Thailand      8 entries: median 24 months +7% (any month -3%)", text)
@@ -685,6 +685,39 @@ class Backtest(unittest.TestCase):
             m.yahoo_get = old
         self.assertTrue(os.path.isfile(os.path.join(d, "yahoo-PTT.BK-1mo.json")))
         self.assertEqual(m.cached_bars("SET:PTT", d), [{"t": ts(2020, 1, 1), "c": 5.0}])
+
+
+class Ranking(unittest.TestCase):
+    def hit(self, sym, status, cross_rsi=None, deep=False, cross="2026-10", rsi=35.0, ma=33.0):
+        return {"symbol": sym, "status": status, "cross_rsi": cross_rsi, "deep": deep, "cross_month": cross,
+                "entry_price": 10.0 if status != "WATCH" else None, "add_price": None, "last_close": 11.0,
+                "macd_state": "early", "rsi": rsi, "rsi_ma": ma}
+
+    def test_order_of_interest(self):
+        shown = [self.hit("NYSE:A", "ENTRY", 38.0), self.hit("SET:B", "ADD", 33.0, True),
+                 self.hit("NYSE:C", "WATCH", rsi=30.0, ma=34.0), self.hit("HKEX:D", "ENTRY", 31.0, True),
+                 self.hit("NYSE:E", "FAILED", 30.0, True), self.hit("SET:F", "WATCH", rsi=33.0, ma=34.0),
+                 self.hit("SET:G", "ENTRY", 38.0, cross="2026-12")]
+        r = m.rank_hits(shown)
+        self.assertEqual([x["symbol"] for x in r], ["HKEX:D", "SET:B", "SET:G", "NYSE:A", "SET:F", "NYSE:C"])
+        self.assertEqual([x["rank"] for x in r], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(r[0]["since_entry"], 10.0)
+
+    def test_scanrsi_prints_the_ranked_list_and_writes_the_report(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        rep, out = os.path.join(d, "r.md"), os.path.join(d, "w.json")
+        code, text, err = run(["scanrsi", "--backtest", "", "--report", "", "--symbols", "SET:PTT", "--offline", HERE,
+                               "--asof", "2009-06", "--oversold", "40", "--cross-zone", "0", "--out", out,
+                               "--report", rep])
+        self.assertEqual(code, 0, err)
+        self.assertIn("ลำดับความน่าสนใจ", text)
+        self.assertIn(" 1. SET:PTT", text)
+        with open(rep, encoding="utf-8") as fh:
+            md = fh.read()
+        self.assertIn("| 1 | SET:PTT | ENTRY |", md)
+        self.assertIn("Homework for each name", md)
+        self.assertEqual(read(out)["ranked"][0]["symbol"], "SET:PTT")
 
 
 if __name__ == "__main__":

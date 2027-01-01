@@ -42,6 +42,7 @@ HALF_DAY = 12 * 3600
 EPOCH = datetime.datetime(1970, 1, 1)
 MAX_INPUT = 300     # saved TradingView files per --input scan (matches --limit)
 DEFAULT_OUT = "trader/monthly_watchlist.json"
+DEFAULT_REPORT = "trader/monthly_report.md"
 DEFAULT_UNIVERSE = "trader/monthly_universe.txt"
 DEFAULT_BACKTEST = "trader/monthly_backtest.json"
 DEFAULT_CACHE = "trader/monthly_bars"
@@ -207,7 +208,7 @@ def evaluate(months, params=None, symbol="", exchange=""):
     p.update(params or {})
     hit = {k: None for k in ("cross_month", "entry_month", "entry_price", "add_month", "add_price",
                              "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi",
-                             "cross_rsi", "deep")}
+                             "cross_rsi", "deep", "last_month", "last_close")}
     hit.update({"symbol": symbol, "exchange": exchange, "status": None, "reason": "", "bars": len(months)})
     # row 1: too short
     if len(months) < p["min_history"]:
@@ -227,6 +228,7 @@ def decide(hit, lab, closes, r, ma, line, sig, hist, p):
     hit["bars"] = len(closes)
     N, W, os_ = p["lookback"], p["confirm_window"], p["oversold"]
     hit["rsi"], hit["rsi_ma"] = _num(r[L]), _num(ma[L])
+    hit["last_month"], hit["last_close"] = lab[L], _num(closes[L])
 
     def ok(*vals):
         return all(v is not None for v in vals)
@@ -724,8 +726,12 @@ def cmd_scan(args):
     history = market_history(getattr(args, "backtest", None), params)
     for h in shown:
         h["backtest"] = history.get(MARKETS[market_rank(h["symbol"])])
+    ranked = rank_hits(shown)
     doc = {"mode": "monthly", "as_of": args.asof or current_month(now), "params": params,
-           "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "plan": PLAN, "note": NOTE}
+           "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "ranked": ranked,
+           "plan": PLAN, "note": NOTE}
+    if not args.no_write and args.cmd == "scanrsi" and args.report:
+        write_report(args.report, doc, history)
     if not args.no_write:
         d = os.path.dirname(args.out)
         if d:
@@ -739,6 +745,7 @@ def cmd_scan(args):
               % (doc["as_of"], len(pairs), len(failed), ", ".join("%s %d" % (k, counts[k]) for k in ORDER)))
         if args.cmd == "scanrsi":
             print_grouped(shown)
+            print_ranked(ranked)
             print_history(history, shown)
             print(PLAN)
         else:
@@ -759,6 +766,82 @@ def print_rows(rows):
 
 LABEL = {"ENTRY": "ENTRY (จุดเข้าซื้อ)", "ADD": "ADD (ซื้อเพิ่มหลัง Retest)", "WATCH": "WATCH (เฝ้าดู)",
          "FAILED": "FAILED (หลุดเส้นค่าเฉลี่ย)"}
+
+
+def rank_hits(shown):
+    """Buy signals in order of interest, from the backtest: ENTRY and ADD first (ADD was about as good),
+    a deep cross (RSI under 35) before the rest, then the lower the RSI at the cross the better (the
+    result rose steadily as it fell), then the newer cross, then Thailand, US, Hong Kong. WATCH after,
+    closest to its cross first. FAILED is left out."""
+    buys = [h for h in shown if h["status"] in ("ENTRY", "ADD")]
+    buys.sort(key=lambda h: (not h.get("deep"), h.get("cross_rsi") if h.get("cross_rsi") is not None else 99,
+                             -int((h.get("cross_month") or "0000-00").replace("-", "")), market_rank(h["symbol"])))
+    watch = [h for h in shown if h["status"] == "WATCH"]
+    watch.sort(key=lambda h: ((h["rsi_ma"] - h["rsi"]) if h.get("rsi") is not None and h.get("rsi_ma") is not None
+                              else 99, market_rank(h["symbol"])))
+    out = []
+    for i, h in enumerate(buys + watch, 1):
+        chg = None
+        if h.get("entry_price") and h.get("last_close") is not None:
+            chg = h["last_close"] / h["entry_price"] - 1
+        out.append({"rank": i, "symbol": h["symbol"], "status": h["status"], "deep": bool(h.get("deep")),
+                    "cross_month": h.get("cross_month"), "cross_rsi": h.get("cross_rsi"),
+                    "entry_price": h.get("entry_price"), "add_price": h.get("add_price"),
+                    "last_close": h.get("last_close"), "since_entry": _num(chg * 100) if chg is not None else None,
+                    "macd_state": h.get("macd_state"), "rsi": h.get("rsi"), "rsi_ma": h.get("rsi_ma")})
+    return out
+
+
+def print_ranked(ranked):
+    if not ranked:
+        return
+    print("\nลำดับความน่าสนใจ (order of interest):")
+    for r in ranked:
+        tag = r["status"] + (" deep" if r["deep"] else "")
+        since = "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"]
+        print("  %2d. %-16s %-10s cross %-7s RSI at cross %-5s entry %-9s now %-9s (%s)  MACD %s" % (
+            r["rank"], r["symbol"], tag, fmt(r["cross_month"]), fmt(r["cross_rsi"]), fmt(r["entry_price"]),
+            fmt(r["last_close"]), since, fmt(r["macd_state"])))
+
+
+def write_report(path, doc, history):
+    """A Markdown homework list: the ranked signals, the market record and the plan."""
+    L = ["# Monthly buy signals, months closed before %s" % doc["as_of"], "",
+         "Scanned %d stocks, %d failed: %s." % (doc["scanned"], len(doc["failed"]),
+                                               ", ".join("%s %d" % (k, doc["counts"][k]) for k in ORDER)), "",
+         "## Order of interest", "",
+         "| # | Symbol | Status | Cross | RSI at cross | Entry | Now | Since entry | MACD |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    for r in doc.get("ranked", []):
+        L.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            r["rank"], r["symbol"], r["status"] + (" deep" if r["deep"] else ""), fmt(r["cross_month"]),
+            fmt(r["cross_rsi"]), fmt(r["entry_price"]), fmt(r["last_close"]),
+            "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"], fmt(r["macd_state"])))
+    if not doc.get("ranked"):
+        L.append("| - | no ENTRY, ADD or WATCH this month | | | | | | | |")
+    L += ["", "Order: ENTRY and ADD first, a deep cross (RSI under 35) first, then the lower the RSI at the "
+          "cross, then the newer cross, then Thailand, US, Hong Kong; WATCH after, closest to its cross first.", ""]
+    if history:
+        L += ["## Backtest of the same rule, out of sample", ""]
+        for market in MARKETS:
+            r = history.get(market)
+            if r and r.get("n24"):
+                L.append("- %s: %d entries, median 24 months %s (any month %s), up after 24 months %s" % (
+                    market, r["n24"], pct(r["median24"]), pct(r["any_median24"]), share(r["win24"])))
+        L.append("")
+    failed_hits = [h["symbol"] for h in doc["hits"] if h["status"] == "FAILED"]
+    if failed_hits:
+        L += ["FAILED (stop adding, not a sell signal): %s" % ", ".join(failed_hits), ""]
+    L += ["## Homework for each name", "",
+          "- Why did it fall: a one-off or a broken business? Check news, results and debt.",
+          "- Is the price still near the entry? A signal months old may have run already.",
+          "- Position size you can hold for 24 to 36 months through a further fall.", "",
+          doc["plan"], "", doc["note"], ""]
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(L))
 
 
 def print_grouped(shown):
@@ -921,6 +1004,7 @@ def build_parser():
         p.add_argument("--show", type=int, default=show, help="rows to print, 0 = all")
         p.add_argument("--show-failed", action="store_true")
         p.add_argument("--backtest", default=DEFAULT_BACKTEST, help="saved backtest JSON for the history lines")
+        p.add_argument("--report", default=DEFAULT_REPORT, help="Markdown homework list (scanrsi only)")
 
     scan_args(sub.add_parser("scan"), None, 50)
     # one word: every match from the screener universe, grouped by status
