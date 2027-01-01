@@ -471,5 +471,97 @@ class Cli(unittest.TestCase):
         self.assertIn("run the TradingView screener first", err)
 
 
+class Backtest(unittest.TestCase):
+    """replay walks the decision table month by month with no look-ahead."""
+
+    def months(self):
+        return m.bucket_months(m.bars_from_tv(read(PTT)), None, m.parse_now(NOW))
+
+    def test_each_signal_is_what_a_scan_at_that_month_would_have_said(self):
+        months = self.months()
+        p = {"oversold": 40.0}
+        signals, baseline = m.replay(months, p, "SET:PTT")
+        self.assertTrue(signals)
+        self.assertEqual(len(baseline), len(months) - m.DEFAULTS["min_history"] + 1)
+        for s in signals:
+            k = [x["month"] for x in months].index(s["month"])
+            hit = m.evaluate(months[:k + 1], p, "SET:PTT", "SET")
+            key = "entry_month" if s["kind"] == "ENTRY" else "add_month"
+            self.assertEqual(hit[key], s["month"])
+            self.assertEqual(s["price"], months[k]["close"])
+
+    def test_the_2009_entry_is_found_and_not_repeated(self):
+        signals, _ = m.replay(self.months(), {"oversold": 40.0}, "SET:PTT")
+        entries = [s for s in signals if s["kind"] == "ENTRY"]
+        self.assertIn("2009-05", [s["month"] for s in entries])
+        crosses = [s["cross_month"] for s in entries]
+        self.assertEqual(len(crosses), len(set(crosses)))
+
+    def test_outcome_returns_and_worst_close(self):
+        closes = [100.0] + [90.0] * 12 + [120.0] * 30
+        o = m.outcome(closes, 0)
+        self.assertAlmostEqual(o["r12"], -0.10)
+        self.assertAlmostEqual(o["r24"], 0.20)
+        self.assertAlmostEqual(o["dd12"], -0.10)
+        self.assertIsNone(m.outcome(closes, 20)["r36"])
+        self.assertEqual(m.outcome([1.0] + [2.0] * 12, 0)["dd12"], 0.0)
+
+    def test_features_are_known_at_the_signal_close(self):
+        closes = [float(i + 1) for i in range(130)]
+        f = m.features(closes, m.sma(closes, 60), m.sma(closes, 120), 125)
+        self.assertAlmostEqual(f["ret120"], 126.0 / 6.0 - 1)
+        self.assertEqual(f["from_high"], 0.0)
+        self.assertGreater(f["trend60"], 0)
+        self.assertIsNone(m.features(closes, m.sma(closes, 60), m.sma(closes, 120), 50)["trend60"])
+
+    def test_summary_and_edge_over_the_same_stock(self):
+        sig = [{"symbol": "A", "kind": "ENTRY", "month": "2010-01", "r12": 0.5, "r24": 0.6, "r36": None, "dd12": -0.1}]
+        base = [{"symbol": "A", "month": "2010-0%d" % i, "r12": 0.0, "r24": 0.1 * i, "r36": None, "dd12": 0.0}
+                for i in range(1, 4)]
+        row = m.summarize(sig, "x")
+        self.assertEqual((row["signals"], row["n24"], row["win24"], row["n36"]), (1, 1, 1.0, 0))
+        self.assertAlmostEqual(m.edge(sig, base), 0.4)
+        rows = m.backtest_report(sig, base, 2015)
+        self.assertEqual([r["group"] for r in rows][:4], ["ENTRY all", "ADD all", "ENTRY+ADD all", "any month all"])
+        self.assertEqual(len(rows), 12)
+
+    def test_cli_offline(self):
+        out = os.path.join(tempfile.mkdtemp(), "bt.json")
+        self.addCleanup(shutil.rmtree, os.path.dirname(out))
+        code, text, err = run(["backtest", "--symbols", "SET:PTT,NASDAQ:AAPL", "--offline", HERE, "--now", NOW,
+                               "--oversold", "40", "--out", out])
+        self.assertEqual(code, 0, err)
+        self.assertIn("survivors", text)
+        doc = read(out)
+        self.assertEqual((doc["stocks"], doc["failed"][0]["symbol"]), (1, "NASDAQ:AAPL"))
+        self.assertTrue(doc["signals"])
+
+    def test_cache_saves_a_yahoo_file_and_reads_it_back_without_network(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        doc = {"chart": {"result": [{"meta": {"dataGranularity": "1mo"}, "timestamp": [ts(2020, 1, 1)],
+                                      "indicators": {"quote": [{"close": [5.0]}]}}]}}
+        old = m.yahoo_get
+        m.yahoo_get = lambda path: json.dumps(doc)
+        try:
+            self.assertEqual(m.cached_bars("SET:PTT", d), [{"t": ts(2020, 1, 1), "c": 5.0}])
+        finally:
+            m.yahoo_get = old
+        self.assertTrue(os.path.isfile(os.path.join(d, "yahoo-PTT.BK-1mo.json")))
+        self.assertEqual(m.cached_bars("SET:PTT", d), [{"t": ts(2020, 1, 1), "c": 5.0}])
+
+
+class MacdMode(Table):
+    def test_confirmed_mode_ignores_an_early_turn(self):
+        self.cross(35, 32, after=60.0)
+        self.hist[33], self.hist[34], self.hist[35] = -3.0, -2.0, -1.0
+        self.assertEqual(self.go(macd_mode="confirmed")["status"], "NONE")
+
+    def test_none_mode_enters_at_the_rsi_cross(self):
+        self.cross(35, 32, after=60.0)
+        hit = self.go(macd_mode="none")
+        self.assertEqual((hit["status"], hit["entry_month"], hit["macd_state"]), ("ENTRY", "M35", "none"))
+
+
 if __name__ == "__main__":
     unittest.main()
