@@ -168,7 +168,7 @@ class Table(unittest.TestCase):
 
     def go(self, n=None, **params):
         n = n or self.n
-        p = dict(m.DEFAULTS)
+        p = dict(m.DEFAULTS, macd_mode="any")   # these rows test the rule that waits for MACD
         p.update(params)
         hit = m.evaluate([], {}, "SET:TEST", "SET")
         return m.decide(hit, self.lab[:n], self.closes[:n], self.r[:n], self.ma[:n],
@@ -311,6 +311,25 @@ class Table(unittest.TestCase):
                   "add_price", "fail_month", "rsi", "rsi_ma", "macd_state", "oversold_month", "min_rsi", "bars"):
             self.assertIn(k, hit)
 
+    def test_confirmed_mode_ignores_an_early_turn(self):
+        self.cross(35, 32, after=60.0)
+        self.hist[33], self.hist[34], self.hist[35] = -3.0, -2.0, -1.0
+        self.assertEqual(self.go(macd_mode="confirmed")["status"], "NONE")
+
+    def test_none_mode_enters_at_the_rsi_cross(self):
+        self.cross(35, 32, after=60.0)
+        hit = self.go(macd_mode="none")
+        self.assertEqual((hit["status"], hit["entry_month"], hit["macd_state"]), ("ENTRY", "M35", "none"))
+
+
+    def test_default_enters_at_the_cross_and_still_reports_macd(self):
+        self.cross(35, 32, after=60.0)
+        self.macd_cross(37)
+        hit = m.decide(m.evaluate([], {}, "SET:TEST", "SET"), self.lab, self.closes, self.r, self.ma,
+                       self.line, self.sig, self.hist, dict(m.DEFAULTS))
+        self.assertEqual((hit["status"], hit["entry_month"], hit["entry_price"], hit["macd_state"]),
+                         ("ENTRY", "M35", 135.0, "confirmed"))
+        self.assertEqual(m.DEFAULTS["macd_mode"], "none")
 
 class Data(unittest.TestCase):
     def test_yahoo_symbols(self):
@@ -523,7 +542,28 @@ class Backtest(unittest.TestCase):
         self.assertAlmostEqual(m.edge(sig, base), 0.4)
         rows = m.backtest_report(sig, base, 2015)
         self.assertEqual([r["group"] for r in rows][:4], ["ENTRY all", "ADD all", "ENTRY+ADD all", "any month all"])
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 16)
+        self.assertEqual([r.get("market") for r in rows[12:]], list(m.MARKETS))
+
+    def test_scanrsi_attaches_the_market_history_and_the_plan(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        bt, out = os.path.join(d, "bt.json"), os.path.join(d, "w.json")
+        with open(bt, "w") as fh:
+            json.dump({"report": [{"group": "ENTRY Thailand from 2015", "market": "Thailand", "signals": 9, "n24": 8,
+                                   "median24": 0.07, "win24": 0.55, "edge24": 0.1, "any_median24": -0.03,
+                                   "median_dd12": -0.14}]}, fh)
+        code, text, err = run(["scanrsi", "--symbols", "SET:PTT", "--offline", HERE, "--asof", "2009-06",
+                               "--oversold", "40", "--backtest", bt, "--out", out])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Thailand      8 entries: median 24 months +7% (any month -3%)", text)
+        self.assertIn("FAILED means stop adding, not sell", text)
+        doc = read(out)
+        self.assertEqual(doc["hits"][0]["backtest"]["median24"], 0.07)
+        self.assertIn("hold 24 to 36 months", doc["plan"])
+
+    def test_scan_without_a_saved_backtest_still_works(self):
+        self.assertEqual(m.market_history(os.path.join(HERE, "missing.json")), {})
 
     def test_cli_offline(self):
         out = os.path.join(tempfile.mkdtemp(), "bt.json")
@@ -549,18 +589,6 @@ class Backtest(unittest.TestCase):
             m.yahoo_get = old
         self.assertTrue(os.path.isfile(os.path.join(d, "yahoo-PTT.BK-1mo.json")))
         self.assertEqual(m.cached_bars("SET:PTT", d), [{"t": ts(2020, 1, 1), "c": 5.0}])
-
-
-class MacdMode(Table):
-    def test_confirmed_mode_ignores_an_early_turn(self):
-        self.cross(35, 32, after=60.0)
-        self.hist[33], self.hist[34], self.hist[35] = -3.0, -2.0, -1.0
-        self.assertEqual(self.go(macd_mode="confirmed")["status"], "NONE")
-
-    def test_none_mode_enters_at_the_rsi_cross(self):
-        self.cross(35, 32, after=60.0)
-        hit = self.go(macd_mode="none")
-        self.assertEqual((hit["status"], hit["entry_month"], hit["macd_state"]), ("ENTRY", "M35", "none"))
 
 
 if __name__ == "__main__":
