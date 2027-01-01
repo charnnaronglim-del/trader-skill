@@ -1,0 +1,2 @@
+{"ts":"2027-01-01T14:37:55.460Z","event":"plan_created","message":"4 goal(s) created"}
+{"ts":"2027-01-01T14:37:59.139Z","event":"goal_started","goalId":"G001-backtest-engine","status":"in_progress","message":"Attempt 1"}

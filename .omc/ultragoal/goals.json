@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "createdAt": "2027-01-01T14:37:55.460Z",
+  "updatedAt": "2027-01-01T14:37:59.139Z",
+  "briefPath": ".omc/ultragoal/brief.md",
+  "goalsPath": ".omc/ultragoal/goals.json",
+  "ledgerPath": ".omc/ultragoal/ledger.jsonl",
+  "claudeGoalMode": "aggregate",
+  "goals": [
+    {
+      "id": "G001-backtest-engine",
+      "title": "Backtest engine",
+      "objective": "Add monthly.py backtest: replay the decision table month by month on each stock's full history with no look-ahead, record every ENTRY and ADD signal, forward returns at 12/24/36 months, worst drawdown in the 12 months after entry, and a baseline of buying at every month of the same stocks; bars cached locally outside git; unit tests with synthetic series",
+      "status": "in_progress",
+      "attempt": 1,
+      "createdAt": "2027-01-01T14:37:55.460Z",
+      "updatedAt": "2027-01-01T14:37:59.139Z",
+      "startedAt": "2027-01-01T14:37:59.139Z"
+    },
+    {
+      "id": "G002-variant-study",
+      "title": "Variant study",
+      "objective": "Run the backtest over the universe plus long-history index members; compare the current rule against variants (oversold 30/35, MACD confirmed/early/none, ENTRY vs ADD, long-term trend filters such as close above the 60-month average or positive 10-year return); split in-sample before 2015 and out-of-sample from 2015; pick the winner by out-of-sample median 24-month return and hit rate with at least 30 signals; write trader/monthly_backtest.md with the table and the survivorship caveat",
+      "status": "pending",
+      "attempt": 0,
+      "createdAt": "2027-01-01T14:37:55.460Z",
+      "updatedAt": "2027-01-01T14:37:55.460Z"
+    },
+    {
+      "id": "G003-ranking-and-plan",
+      "title": "Ranking and plan",
+      "objective": "Turn the winning variant into the default rule, add a backtest-grounded score and a written entry plan per hit (entry, add, fail level as the month RSI closes back under its average, position split) to scanrsi output and monthly_watchlist.json; Thai first within status",
+      "status": "pending",
+      "attempt": 0,
+      "createdAt": "2027-01-01T14:37:55.460Z",
+      "updatedAt": "2027-01-01T14:37:55.460Z"
+    },
+    {
+      "id": "G004-ship",
+      "title": "Ship",
+      "objective": "Update SKILL.md, tests green apart from the known date test, open the PR, run a fresh Scanrsi with the new rule and commit the results to main",
+      "status": "pending",
+      "attempt": 0,
+      "createdAt": "2027-01-01T14:37:55.460Z",
+      "updatedAt": "2027-01-01T14:37:55.460Z"
+    }
+  ],
+  "claudeObjective": "Complete all ultragoal stories in .omc/ultragoal/goals.json: G001-backtest-engine Backtest engine; G002-variant-study Variant study; G003-ranking-and-plan Ranking and plan; G004-ship Ship. Done when `omc ultragoal status` shown in this conversation prints the line `ultragoal: DONE (all stories resolved)`.",
+  "claudeObjectiveProof": "status-output",
+  "activeGoalId": "G001-backtest-engine"
+}
