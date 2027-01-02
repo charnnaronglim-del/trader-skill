@@ -533,7 +533,7 @@ class Backtest(unittest.TestCase):
         self.assertEqual(len(crosses), len(set(crosses)))
 
     def test_outcome_returns_and_worst_close(self):
-        closes = [100.0] + [90.0] * 12 + [120.0] * 30
+        closes = [100.0] + [90.0 + (i + 1) % 2 for i in range(12)] + [120.0 + (i + 1) % 2 for i in range(30)]
         o = m.outcome(closes, 0)
         self.assertAlmostEqual(o["r12"], -0.10)
         self.assertAlmostEqual(o["r24"], 0.20)
@@ -549,6 +549,27 @@ class Backtest(unittest.TestCase):
         self.assertGreater(f["trend60"], 0)
         self.assertIsNone(m.features(closes, m.sma(closes, 60), m.sma(closes, 120), 50)["trend60"])
 
+    def test_a_suspended_stock_has_no_outcome(self):
+        o = m.outcome([5.0] * 40, 0)
+        self.assertTrue(o["flat"])
+        self.assertEqual(o["r24"], 0.0)                              # kept at the last traded price, flagged
+        self.assertNotIn("flat", m.outcome([5.0 + i % 3 for i in range(40)], 0))
+        frozen = [float(i + 1) for i in range(30)] + [31.0] * 10     # trading until month 30, then suspended
+        o = m.outcome(frozen, 0)
+        self.assertEqual((o["r24"], o["r36"]), (24.0, 30.0))         # month 36 is inside the frozen run
+        self.assertTrue(o["flat"])
+        self.assertNotIn("flat", m.outcome(frozen[:26], 0))
+        self.assertFalse(m.suspended([1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0], 3))   # five equal months is not six
+
+    def test_month_ci_resamples_whole_months(self):
+        rows = [{"month": "20%02d-01" % i, "symbol": "SET:X", "r24": v} for i, v in enumerate([0.1, 0.2, -0.1, 0.3, 0.0, 0.5])]
+        lo, hi = m.month_ci(rows)
+        self.assertLessEqual(lo, m._median([x["r24"] for x in rows]))
+        self.assertGreaterEqual(hi, m._median([x["r24"] for x in rows]))
+        self.assertIsNone(m.month_ci(rows[:4]))   # under 5 months: no interval
+        row = m.summarize(rows, "g")
+        self.assertEqual((row["months"], row["worst24"], row["lost30_24"], row["suspended"]), (6, -0.1, 0.0, 0))
+
     def test_summary_and_edge_over_the_same_stock(self):
         sig = [{"symbol": "A", "kind": "ENTRY", "month": "2010-01", "r12": 0.5, "r24": 0.6, "r36": None, "dd12": -0.1}]
         base = [{"symbol": "A", "month": "2010-0%d" % i, "r12": 0.0, "r24": 0.1 * i, "r36": None, "dd12": 0.0}
@@ -558,8 +579,9 @@ class Backtest(unittest.TestCase):
         self.assertAlmostEqual(m.edge(sig, base), 0.4)
         rows = m.backtest_report(sig, base, 2015)
         self.assertEqual([r["group"] for r in rows][:4], ["ENTRY all", "ADD all", "ENTRY+ADD all", "any month all"])
-        self.assertEqual(len(rows), 16)
-        self.assertEqual([r.get("market") for r in rows[12:]], list(m.MARKETS))
+        self.assertEqual(len(rows), 18)
+        self.assertEqual([r["group"] for r in rows][12:14], ["ENTRY deep from 2015", "ENTRY not deep from 2015"])
+        self.assertEqual([r.get("market") for r in rows[14:]], list(m.MARKETS))
 
     def test_scanrsi_attaches_the_market_history_and_the_plan(self):
         d = tempfile.mkdtemp()
@@ -578,7 +600,7 @@ class Backtest(unittest.TestCase):
         self.assertIn("FAILED means stop adding, not sell", text)
         doc = read(out)
         self.assertEqual(doc["hits"][0]["backtest"]["median24"], 0.07)
-        self.assertIn("hold 24 to 36 months", doc["plan"])
+        self.assertIn("Hold 24 to 36 months", doc["plan"])
 
     def test_scan_without_a_saved_backtest_still_works(self):
         self.assertEqual(m.market_history(os.path.join(HERE, "missing.json")), {})
@@ -688,20 +710,35 @@ class Backtest(unittest.TestCase):
 
 
 class Ranking(unittest.TestCase):
-    def hit(self, sym, status, cross_rsi=None, deep=False, cross="2026-10", rsi=35.0, ma=33.0):
-        return {"symbol": sym, "status": status, "cross_rsi": cross_rsi, "deep": deep, "cross_month": cross,
-                "entry_price": 10.0 if status != "WATCH" else None, "add_price": None, "last_close": 11.0,
-                "macd_state": "early", "rsi": rsi, "rsi_ma": ma}
+    def hit(self, sym, status, deep=False, sig="2026-11", close=10.5, rsi=35.0, ma=33.0):
+        return {"symbol": sym, "status": status, "cross_rsi": 33.0 if deep else 38.0, "deep": deep,
+                "cross_month": sig, "entry_month": sig, "add_month": sig if status == "ADD" else None,
+                "entry_price": 10.0 if status != "WATCH" else None, "add_price": 10.2 if status == "ADD" else None,
+                "last_month": "2026-12", "last_close": close, "macd_state": "early", "rsi": rsi, "rsi_ma": ma}
 
     def test_order_of_interest(self):
-        shown = [self.hit("NYSE:A", "ENTRY", 38.0), self.hit("SET:B", "ADD", 33.0, True),
-                 self.hit("NYSE:C", "WATCH", rsi=30.0, ma=34.0), self.hit("HKEX:D", "ENTRY", 31.0, True),
-                 self.hit("NYSE:E", "FAILED", 30.0, True), self.hit("SET:F", "WATCH", rsi=33.0, ma=34.0),
-                 self.hit("SET:G", "ENTRY", 38.0, cross="2026-12")]
+        shown = [self.hit("NYSE:A", "ENTRY"),                        # fresh ENTRY, not deep
+                 self.hit("SET:B", "ADD", deep=True),                # fresh ADD, deep: after every fresh ENTRY
+                 self.hit("NYSE:C", "WATCH", rsi=30.0, ma=34.0),
+                 self.hit("HKEX:D", "ENTRY", deep=True),             # fresh deep ENTRY: first
+                 self.hit("NYSE:E", "FAILED", deep=True),            # left out
+                 self.hit("SET:F", "WATCH", rsi=33.0, ma=34.0),      # closer to its cross than NYSE:C
+                 self.hit("SET:G", "ENTRY", sig="2026-12"),          # newer than NYSE:A
+                 self.hit("SET:H", "ENTRY", deep=True, sig="2026-07", close=9.0),   # old
+                 self.hit("SET:I", "ENTRY", deep=True, close=12.0),  # ran 20%, newer than SET:H
+                 self.hit("SET:J", "ADD", sig="2026-12", close=6.5)]  # fresh but 35% down: review
         r = m.rank_hits(shown)
-        self.assertEqual([x["symbol"] for x in r], ["HKEX:D", "SET:B", "SET:G", "NYSE:A", "SET:F", "NYSE:C"])
-        self.assertEqual([x["rank"] for x in r], [1, 2, 3, 4, 5, 6])
-        self.assertEqual(r[0]["since_entry"], 10.0)
+        self.assertEqual([x["symbol"] for x in r],
+                         ["HKEX:D", "SET:G", "NYSE:A", "SET:B", "SET:J", "SET:I", "SET:H", "SET:F", "NYSE:C"])
+        self.assertEqual([x["rank"] for x in r], list(range(1, 10)))
+        by = dict((x["symbol"], x) for x in r)
+        self.assertEqual(by["SET:H"]["flags"], ["old"])
+        self.assertEqual(by["SET:H"]["age"], 5)
+        self.assertEqual(by["SET:I"]["flags"], ["ran"])
+        self.assertEqual(by["SET:J"]["flags"], ["review"])
+        self.assertEqual(by["SET:B"]["signal_month"], "2026-11")
+        self.assertEqual(by["NYSE:A"]["since_entry"], 5.0)
+        self.assertEqual(by["SET:F"]["flags"], [])
 
     def test_scanrsi_prints_the_ranked_list_and_writes_the_report(self):
         d = tempfile.mkdtemp()

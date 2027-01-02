@@ -28,6 +28,7 @@ import datetime
 import gzip
 import json
 import os
+import random
 import sys
 import time
 import urllib.error
@@ -48,9 +49,12 @@ DEFAULT_BACKTEST = "trader/monthly_backtest.json"
 DEFAULT_CACHE = "trader/monthly_bars"
 CACHE_DAYS = 20     # a cached Yahoo history older than this is fetched again   # git-ignored: full Yahoo histories for backtests
 NOTE = "A scan is a list of charts that match a rule, not a list of stocks to buy."
-PLAN = ("Plan for long-term investors, from the backtest (trader/monthly_backtest.md): buy at the ENTRY close "
-        "and hold 24 to 36 months. ADD is a second buy about as good as the first. FAILED means stop adding, "
-        "not sell: selling there cut the median 24-month return by 19 to 35 points.")
+PLAN = ("Plan for long-term investors, from the backtest (trader/monthly_backtest.md): this is a homework list, "
+        "not a proven edge. Buy a fresh ENTRY at the close, in equal small positions, and count signals from the "
+        "same month as one bet. Hold 24 to 36 months. ADD is optional and small: over 36 months it did much worse "
+        "than ENTRY. FAILED means stop adding, not sell (selling there cut the median 24-month return by 19 to 35 "
+        "points). A fall of 30% from entry means review the business (debt, results, dilution), not a price stop: "
+        "a -30% stop made results worse. One signal in ten lost 35% or more over 24 months (43% from 2015).")
 BACKTEST_NOTE = ("Price returns only (no dividends), on stocks that are listed and liquid today: "
                  "survivors, so every row, the baseline too, is flattered. Compare rows, not absolutes.")
 ORDER = ["ENTRY", "ADD", "WATCH", "FAILED", "NONE"]
@@ -525,12 +529,34 @@ def _median(xs):
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
 
 
+FLAT_RUN = 6   # this many identical monthly closes in a row: the stock was suspended, the price was not tradable
+
+
+def suspended(closes, j):
+    """True when the close at j sits in a run of FLAT_RUN or more identical monthly closes."""
+    lo = j
+    while lo > 0 and closes[lo - 1] == closes[j]:
+        lo -= 1
+    hi = j
+    while hi + 1 < len(closes) and closes[hi + 1] == closes[j]:
+        hi += 1
+    return hi - lo + 1 >= FLAT_RUN
+
+
 def outcome(closes, k):
     """Forward price returns from the close of month k, and the worst close in the next DD_WINDOW months."""
     out = {}
-    for h in HORIZONS:
-        out["r%d" % h] = closes[k + h] / closes[k] - 1 if k + h < len(closes) else None
     nxt = closes[k + 1:k + 1 + DD_WINDOW]
+    for h in HORIZONS:
+        j = k + h
+        if j >= len(closes):
+            out["r%d" % h] = None
+        else:
+            # a close inside a frozen run is the last traded price of a suspended stock: kept, because
+            # dropping it would drop mostly collapsed companies, but flagged as not tradable at the time
+            out["r%d" % h] = closes[j] / closes[k] - 1
+            if suspended(closes, j):
+                out["flat"] = True
     out["dd%d" % DD_WINDOW] = min(0.0, min(nxt) / closes[k] - 1) if len(nxt) == DD_WINDOW else None
     return out
 
@@ -578,7 +604,8 @@ def replay(months, params=None, symbol=""):
         for kind in kinds:
             seen.add((hit["cross_month"], kind))
             row = dict(base, kind=kind, cross_month=hit["cross_month"], macd_state=hit["macd_state"],
-                       rsi=_num(r[k]), rsi_ma=_num(ma[k]), min_rsi=hit["min_rsi"])
+                       rsi=_num(r[k]), rsi_ma=_num(ma[k]), min_rsi=hit["min_rsi"],
+                       cross_rsi=hit.get("cross_rsi"), deep=bool(hit.get("deep")))
             row.update(features(closes, avg60, avg120, k))
             signals.append(row)
     return signals, baseline
@@ -594,7 +621,28 @@ def summarize(rows, label):
         out["win%d" % h] = sum(1 for x in v if x > 0) / float(len(v)) if v else None
     d = [x["dd%d" % DD_WINDOW] for x in rows if x.get("dd%d" % DD_WINDOW) is not None]
     out["median_dd%d" % DD_WINDOW] = _median(d)
+    v = sorted(x["r24"] for x in rows if x.get("r24") is not None)
+    out["p10_24"] = v[len(v) // 10] if v else None            # one in ten did this badly or worse
+    out["lost30_24"] = sum(1 for x in v if x < -0.3) / float(len(v)) if v else None
+    out["worst24"] = v[0] if v else None
+    out["months"] = len(set(x["month"] for x in rows))       # signals in one month are close to one bet
+    out["suspended"] = sum(1 for x in rows if x.get("flat"))
     return out
+
+
+def month_ci(rows, h=24, n=1000, seed=7):
+    """90% interval of the median h-month return, resampling whole signal months: signals in the same
+    month move together, so resampling single signals would make the interval too narrow."""
+    by = {}
+    for x in rows:
+        if x.get("r%d" % h) is not None:
+            by.setdefault(x["month"], []).append(x["r%d" % h])
+    months = list(by.values())
+    if len(months) < 5:
+        return None
+    rnd = random.Random(seed)
+    meds = sorted(_median([v for g in (rnd.choice(months) for _ in months) for v in g]) for _ in range(n))
+    return [meds[int(n * 0.05)], meds[int(n * 0.95)]]
 
 
 def edge(signals, baseline, h=24):
@@ -624,11 +672,17 @@ def backtest_report(signals, baseline, split=None):
             sel = [x for x in signals if keep(x["month"]) and (kind == "ENTRY+ADD" or x["kind"] == kind)]
             row = summarize(sel, "%s %s" % (kind, name))
             row["edge24"] = edge(sel, base)
+            row["ci24"] = month_ci(sel)
             rows.append(row)
         row = summarize(base, "any month %s" % name)
         row["edge24"] = 0.0
         rows.append(row)
     last = periods[-1]
+    for label, keep in (("ENTRY deep", lambda x: x.get("deep")), ("ENTRY not deep", lambda x: not x.get("deep"))):
+        sel = [x for x in signals if x["kind"] == "ENTRY" and last[1](x["month"]) and keep(x)]
+        row = summarize(sel, "%s %s" % (label, last[0]))
+        row["edge24"], row["ci24"] = edge(sel, [b for b in baseline if last[1](b["month"])]), month_ci(sel)
+        rows.append(row)
     for i, market in enumerate(MARKETS):
         sel = [x for x in signals if x["kind"] == "ENTRY" and last[1](x["month"]) and market_rank(x["symbol"]) == i]
         base = [b for b in baseline if last[1](b["month"]) and market_rank(b["symbol"]) == i]
@@ -768,26 +822,51 @@ LABEL = {"ENTRY": "ENTRY (จุดเข้าซื้อ)", "ADD": "ADD (ซ�
          "FAILED": "FAILED (หลุดเส้นค่าเฉลี่ย)"}
 
 
+def month_index(label):
+    y, mo = label.split("-")
+    return int(y) * 12 + int(mo) - 1
+
+
+STALE_AGE = 2        # months after the signal month before a signal counts as old
+STALE_RUN = 0.15     # a close this far above the entry price: the move has already run
+REVIEW_FALL = -0.30  # a close this far below the entry price: review the business
+
+
 def rank_hits(shown):
-    """Buy signals in order of interest, from the backtest: ENTRY and ADD first (ADD was about as good),
-    a deep cross (RSI under 35) before the rest, then the lower the RSI at the cross the better (the
-    result rose steadily as it fell), then the newer cross, then Thailand, US, Hong Kong. WATCH after,
-    closest to its cross first. FAILED is left out."""
-    buys = [h for h in shown if h["status"] in ("ENTRY", "ADD")]
-    buys.sort(key=lambda h: (not h.get("deep"), h.get("cross_rsi") if h.get("cross_rsi") is not None else 99,
-                             -int((h.get("cross_month") or "0000-00").replace("-", "")), market_rank(h["symbol"])))
-    watch = [h for h in shown if h["status"] == "WATCH"]
-    watch.sort(key=lambda h: ((h["rsi_ma"] - h["rsi"]) if h.get("rsi") is not None and h.get("rsi_ma") is not None
-                              else 99, market_rank(h["symbol"])))
+    """Buy signals in order of interest, as far as the backtest supports an order (trader/monthly_backtest.md):
+    fresh signals before old ones or ones that already ran, ENTRY before ADD (ADD did much worse over 36
+    months), a deep cross (RSI under 35) before the rest (the only split the data clearly backs), then the
+    newest signal, then Thailand, US, Hong Kong. WATCH after, closest to its cross first. FAILED is left out."""
+    rows = []
+    for h in shown:
+        if h["status"] not in ("ENTRY", "ADD", "WATCH"):
+            continue
+        sig = h.get("add_month") if h["status"] == "ADD" else h.get("entry_month")
+        age = month_index(h["last_month"]) - month_index(sig) if sig and h.get("last_month") else None
+        chg = h["last_close"] / h["entry_price"] - 1 if h.get("entry_price") and h.get("last_close") is not None else None
+        stale = h["status"] != "WATCH" and ((age is not None and age > STALE_AGE) or (chg is not None and chg > STALE_RUN))
+        rows.append((h, sig, age, chg, stale))
+
+    def key(row):
+        h, sig, age, chg, stale = row
+        if h["status"] == "WATCH":
+            gap = h["rsi_ma"] - h["rsi"] if h.get("rsi") is not None and h.get("rsi_ma") is not None else 99
+            return (2, 0, 0, gap, market_rank(h["symbol"]))
+        return (1 if stale else 0, h["status"] != "ENTRY", not h.get("deep"), age if age is not None else 99,
+                market_rank(h["symbol"]))
+    rows.sort(key=key)
     out = []
-    for i, h in enumerate(buys + watch, 1):
-        chg = None
-        if h.get("entry_price") and h.get("last_close") is not None:
-            chg = h["last_close"] / h["entry_price"] - 1
+    for i, (h, sig, age, chg, stale) in enumerate(rows, 1):
+        flags = []
+        if stale:
+            flags.append("old" if age is not None and age > STALE_AGE else "ran")
+        if chg is not None and chg <= REVIEW_FALL:
+            flags.append("review")
         out.append({"rank": i, "symbol": h["symbol"], "status": h["status"], "deep": bool(h.get("deep")),
                     "cross_month": h.get("cross_month"), "cross_rsi": h.get("cross_rsi"),
-                    "entry_price": h.get("entry_price"), "add_price": h.get("add_price"),
-                    "last_close": h.get("last_close"), "since_entry": _num(chg * 100) if chg is not None else None,
+                    "signal_month": sig, "age": age, "entry_price": h.get("entry_price"),
+                    "add_month": h.get("add_month"), "add_price": h.get("add_price"), "last_close": h.get("last_close"),
+                    "since_entry": _num(chg * 100) if chg is not None else None, "flags": flags,
                     "macd_state": h.get("macd_state"), "rsi": h.get("rsi"), "rsi_ma": h.get("rsi_ma")})
     return out
 
@@ -799,9 +878,13 @@ def print_ranked(ranked):
     for r in ranked:
         tag = r["status"] + (" deep" if r["deep"] else "")
         since = "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"]
-        print("  %2d. %-16s %-10s cross %-7s RSI at cross %-5s entry %-9s now %-9s (%s)  MACD %s" % (
-            r["rank"], r["symbol"], tag, fmt(r["cross_month"]), fmt(r["cross_rsi"]), fmt(r["entry_price"]),
-            fmt(r["last_close"]), since, fmt(r["macd_state"])))
+        age = "-" if r["age"] is None else "%dmo" % r["age"]
+        line = "  %2d. %-16s %-10s signal %-7s %-6s RSI at cross %-5s entry %-9s now %-9s %-8s MACD %-9s %s" % (
+            r["rank"], r["symbol"], tag, fmt(r["signal_month"]), "(%s)" % age, fmt(r["cross_rsi"]),
+            fmt(r["entry_price"]), fmt(r["last_close"]), since, fmt(r["macd_state"]), " ".join(r["flags"]))
+        print(line.rstrip())
+    print("  old: signal more than %d months ago; ran: %d%%+ above entry; review: %d%% or more below entry, "
+          "check the business" % (STALE_AGE, STALE_RUN * 100, -REVIEW_FALL * 100))
 
 
 def write_report(path, doc, history):
@@ -810,24 +893,30 @@ def write_report(path, doc, history):
          "Scanned %d stocks, %d failed: %s." % (doc["scanned"], len(doc["failed"]),
                                                ", ".join("%s %d" % (k, doc["counts"][k]) for k in ORDER)), "",
          "## Order of interest", "",
-         "| # | Symbol | Status | Cross | RSI at cross | Entry | Now | Since entry | MACD |",
-         "|---|---|---|---|---|---|---|---|---|"]
+         "| # | Symbol | Status | Signal month | Age | RSI at cross | Entry | Add | Now | Since entry | MACD | Flags |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in doc.get("ranked", []):
-        L.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            r["rank"], r["symbol"], r["status"] + (" deep" if r["deep"] else ""), fmt(r["cross_month"]),
-            fmt(r["cross_rsi"]), fmt(r["entry_price"]), fmt(r["last_close"]),
-            "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"], fmt(r["macd_state"])))
+        L.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            r["rank"], r["symbol"], r["status"] + (" deep" if r["deep"] else ""), fmt(r["signal_month"]),
+            "-" if r["age"] is None else "%d mo" % r["age"], fmt(r["cross_rsi"]), fmt(r["entry_price"]),
+            "-" if not r["add_month"] else "%s @ %s" % (r["add_month"], r["add_price"]), fmt(r["last_close"]),
+            "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"], fmt(r["macd_state"]),
+            " ".join(r["flags"]) or "-"))
     if not doc.get("ranked"):
-        L.append("| - | no ENTRY, ADD or WATCH this month | | | | | | | |")
-    L += ["", "Order: ENTRY and ADD first, a deep cross (RSI under 35) first, then the lower the RSI at the "
-          "cross, then the newer cross, then Thailand, US, Hong Kong; WATCH after, closest to its cross first.", ""]
+        L.append("| - | no ENTRY, ADD or WATCH this month | | | | | | | | | | |")
+    L += ["", "Order: fresh signals first (old = more than %d months since the signal, ran = %d%%+ above entry), "
+          "ENTRY before ADD, a deep cross (RSI under 35) first, then the newest, then Thailand, US, Hong Kong; "
+          "WATCH after, closest to its cross first. review = %d%% or more below entry: check the business. "
+          "Only the fresh/old, ENTRY/ADD and deep splits have backtest support." % (
+              STALE_AGE, STALE_RUN * 100, -REVIEW_FALL * 100), ""]
     if history:
         L += ["## Backtest of the same rule, out of sample", ""]
         for market in MARKETS:
             r = history.get(market)
             if r and r.get("n24"):
-                L.append("- %s: %d entries, median 24 months %s (any month %s), up after 24 months %s" % (
-                    market, r["n24"], pct(r["median24"]), pct(r["any_median24"]), share(r["win24"])))
+                L.append("- %s: %d entries, median 24 months %s (any month %s), up after 24 months %s, "
+                         "one in ten %s or worse" % (market, r["n24"], pct(r["median24"]), pct(r["any_median24"]),
+                                                     share(r["win24"]), pct(r.get("p10_24"))))
         L.append("")
     failed_hits = [h["symbol"] for h in doc["hits"] if h["status"] == "FAILED"]
     if failed_hits:
@@ -875,7 +964,8 @@ def market_history(path, params=None):
     if params and saved and any(saved.get(k) != params.get(k) for k in params if k in saved):
         sys.stderr.write("monthly.py: %s was run with other settings, so no backtest lines\n" % path)
         return {}
-    keep = ("signals", "n24", "median24", "win24", "edge24", "any_median24", "median_dd12", "group", "period")
+    keep = ("signals", "n24", "median24", "win24", "edge24", "any_median24", "median_dd12", "group", "period",
+            "p10_24", "lost30_24", "median36")
     return {r["market"]: dict((k, r.get(k)) for k in keep)
             for r in doc.get("report", []) if r.get("market")}
 
@@ -888,8 +978,8 @@ def print_history(history, shown):
     print("\nBacktest, same rule, %s:" % (rows[0][1].get("period") or "out of sample"))
     for market, r in rows:
         print("  %-10s %4d entries: median 24 months %s (any month %s), up after 24 months %s, "
-              "worst close in the first 12 months %s" % (market, r["n24"], pct(r["median24"]),
-                                                          pct(r["any_median24"]), share(r["win24"]), pct(r["median_dd12"])))
+              "one in ten %s or worse" % (market, r["n24"], pct(r["median24"]), pct(r["any_median24"]),
+                                          share(r["win24"]), pct(r.get("p10_24"))))
 
 
 def cmd_check(args):
@@ -930,8 +1020,14 @@ def cmd_backtest(args):
         syms = [x.strip().upper() for x in args.symbols.split(",") if x.strip()]
     else:
         syms = read_universe(args.universe, args.limit)
-    signals, baseline, failed = [], [], []
+    signals, baseline, failed, seen = [], [], [], {}
     for sym in syms:
+        y = to_yahoo(sym)
+        if y and y in seen:     # one company listed twice (NASDAQ:KMB and NYSE:KMB) is counted once
+            failed.append({"symbol": sym, "reason": "same Yahoo symbol as %s" % seen[y]})
+            continue
+        if y:
+            seen[y] = sym
         try:
             bars = load_bars(sym, args.offline) if args.offline else cached_bars(sym, args.cache)
             months = bucket_months(bars, args.asof, now)
@@ -960,12 +1056,15 @@ def cmd_backtest(args):
         return 0
     print("Monthly backtest: %d stocks, %d failed, %d signals, MACD %s, oversold %s"
           % (doc["stocks"], len(failed), len(signals), params["macd_mode"], params["oversold"]))
-    print("  %-26s %7s %6s %8s %8s %8s %6s %8s %8s" % (
-        "group", "signals", "stocks", "med 12m", "med 24m", "med 36m", "win24", "edge24", "worst12"))
+    print("  %-28s %7s %6s %6s %8s %8s %8s %6s %8s %8s %7s %8s" % (
+        "group", "signals", "months", "stocks", "med 12m", "med 24m", "med 36m", "win24", "edge24", "p10 24m",
+        "lost30", "90% CI"))
     for x in rows:
-        print("  %-26s %7d %6d %8s %8s %8s %6s %8s %8s" % (
-            x["group"], x["signals"], x["stocks"], pct(x["median12"]), pct(x["median24"]), pct(x["median36"]),
-            share(x["win24"]), pct(x["edge24"]), pct(x["median_dd12"])))
+        ci = x.get("ci24")
+        print("  %-28s %7d %6d %6d %8s %8s %8s %6s %8s %8s %7s %8s" % (
+            x["group"], x["signals"], x["months"], x["stocks"], pct(x["median12"]), pct(x["median24"]),
+            pct(x["median36"]), share(x["win24"]), pct(x["edge24"]), pct(x["p10_24"]), share(x["lost30_24"]),
+            "-" if not ci else "%s..%s" % (pct(ci[0]), pct(ci[1]))))
     print(BACKTEST_NOTE)
     return 0
 
