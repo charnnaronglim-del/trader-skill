@@ -93,6 +93,43 @@ The "sell" column is the return up to the FAILED month, a shorter holding than 2
 
 On a monthly chart, FAILED is noise, not a warning. In the plan it means "stop adding", not "sell".
 
+## Size: is there a proven minimum? (2027-01-02)
+
+The question: bigger stocks seemed to do better with this rule, so what size minimum is proven?
+
+- **Measure:** no market cap history is available, so size is the average monthly traded value (close times volume, both split-adjusted, from Yahoo) over the 12 months up to the signal month. It is ranked as a percentile within its own market that month, against the study stocks that have a baseline row then (36 months of history or more). A group needs 10 stocks or more, or the size is unknown. Size was known for 200 of the 211 ENTRY signals, and 161 of them have a 24-month outcome.
+- **The test, fixed before the run:** only two cutoffs, the top 50% and the top 25% of each market. A cutoff passes only when all five hold, comparing the ENTRY signals it keeps with the ones it drops: (1) the kept median beats the dropped median both before 2015 and from 2015; (2) in 2022 to 2024 the kept median is at least the dropped one, with 10 or more kept; (3) 30 or more kept from 2015 and 20 or more before; (4) 10 or more dropped in every period; (5) the 90% interval of the gap from 2015, resampling whole signal months, is above 0. It was said before the run that the top 25% would probably fail the floor of 30.
+
+Median 24-month return of ENTRY signals, kept against dropped:
+
+| Cutoff | Period | Kept | Median | Dropped | Median |
+|---|---|---|---|---|---|
+| Top 50% | before 2015 | 34 | +59% | 52 | +63% |
+| Top 50% | from 2015 | 26 | +31% | 49 | +10% |
+| Top 50% | 2022-24 | 12 | +9% | 32 | -26% |
+| Top 25% | before 2015 | 17 | +46% | 69 | +69% |
+| Top 25% | from 2015 | 17 | +22% | 58 | +12% |
+| Top 25% | 2022-24 | 9 | +5% | 35 | -12% |
+
+The 90% interval of the gap from 2015 is -1% to +43% for the top 50%, and -6% to +42% for the top 25%.
+
+**Verdict: not proven.** The top 50% failed 3 of the 5 checks: before 2015 the bigger half did slightly worse (+59% against +63%), only 26 signals were kept from 2015 (30 needed), and the interval reaches below 0. The top 25% failed 4 of 5.
+
+What the data does show: from 2015, and most of all in 2022 to 2024, the bigger half did much better (+31% against +10%; +9% against -26% in 2022 to 2024; 8% of kept entries lost 30% or more in 24 months against 29% of the dropped ones). That matches the observation for recent years. Before 2015 there was no size effect, and from 2015 the sample is too small to rule out chance.
+
+This is "not proven", not "size does not help": survivor-only data works against the filter. The small stocks in the list are the ones that survived to be listed and liquid today, and the small stocks that collapsed are missing, so the real gap could be wider than measured. This data cannot settle it either way.
+
+By size decile from 2015 (`backtest --size-deciles`), shown as background and not used to choose, with 1 to 15 signals per decile, too few to read:
+
+| Decile | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Signals | 10 | 9 | 8 | 15 | 7 | 4 | 1 | 9 | 8 | 4 |
+| Median 24m | +61% | +36% | -20% | +2% | -24% | +50% | +43% | +5% | +46% | +44% |
+
+The percentiles are within the study list (`trader/monthly_study_universe.txt`, today's liquid names), not within the whole market, so "top 50%" means the bigger half of these stocks. The study list's own caveats below apply to every figure here.
+
+So Scanrsi shows each signal's size percentile and cuts nothing. `scanrsi --min-size-pct 50` keeps only the top half of each market, and hits below the cutoff move to one line, "below size minimum". That is a choice the user can make, not a proven rule. Scanrsi ranks a live signal against the latest month of the saved reference list (`size_ref` in `trader/monthly_backtest.json`, 2026-12 in this run), and warns when that month is more than 3 months old. A stock read from saved TradingView bars, which carry no volume, takes its volume from the Yahoo cache. A stock with no known size shows `-`, and with a cutoff on it is flagged `size?` and kept.
+
 ## Filters that were tried and rejected
 
 Each of these helped in one period and hurt in the other, so none was adopted:

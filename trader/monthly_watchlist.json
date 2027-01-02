@@ -142,6 +142,7 @@
    "status": "ENTRY",
    "reason": "RSI cross 2026-11, MACD confirmed",
    "bars": 204,
+   "tv12": 9312620338.349089,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -155,7 +156,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 36.7
   },
   {
    "cross_month": "2026-11",
@@ -178,6 +180,7 @@
    "status": "ENTRY",
    "reason": "RSI cross 2026-11, MACD early",
    "bars": 167,
+   "tv12": 9847678046.73551,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -191,7 +194,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 38.0
   },
   {
    "cross_month": "2026-07",
@@ -214,6 +218,7 @@
    "status": "ADD",
    "reason": "retest held in 2026-09",
    "bars": 171,
+   "tv12": 2582075598.6622176,
    "backtest": {
     "signals": 50,
     "n24": 28,
@@ -227,7 +232,8 @@
     "p10_24": -0.45937500209547577,
     "lost30_24": 0.21428571428571427,
     "median36": 0.32678706311456984
-   }
+   },
+   "size_pct": 21.8
   },
   {
    "cross_month": "2026-10",
@@ -250,6 +256,7 @@
    "status": "ADD",
    "reason": "retest held in 2026-12",
    "bars": 484,
+   "tv12": 8645464580.897459,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -263,7 +270,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 32.4
   },
   {
    "cross_month": "2026-07",
@@ -286,6 +294,7 @@
    "status": "ADD",
    "reason": "retest held in 2026-09",
    "bars": 504,
+   "tv12": 4499336798.386104,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -299,7 +308,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 7.7
   },
   {
    "cross_month": "2026-08",
@@ -322,6 +332,7 @@
    "status": "ADD",
    "reason": "retest held in 2026-09",
    "bars": 504,
+   "tv12": 7248042092.260742,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -335,7 +346,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 26.9
   },
   {
    "cross_month": "2026-10",
@@ -358,6 +370,7 @@
    "status": "ADD",
    "reason": "retest held in 2026-12",
    "bars": 418,
+   "tv12": 6525406942.674954,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -371,7 +384,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 23.1
   },
   {
    "cross_month": null,
@@ -394,6 +408,7 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 406,
+   "tv12": 29103926349.060566,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -407,7 +422,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 75.6
   },
   {
    "cross_month": null,
@@ -430,6 +446,7 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 416,
+   "tv12": 20072058231.421665,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -443,7 +460,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 59.0
   },
   {
    "cross_month": null,
@@ -466,6 +484,7 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 504,
+   "tv12": 21875401490.93294,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -479,7 +498,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 63.9
   },
   {
    "cross_month": null,
@@ -502,6 +522,7 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 195,
+   "tv12": 3674661764.0619855,
    "backtest": {
     "signals": 38,
     "n24": 33,
@@ -515,7 +536,8 @@
     "p10_24": -0.4345124340075154,
     "lost30_24": 0.30303030303030304,
     "median36": 0.14529914297690527
-   }
+   },
+   "size_pct": 41.7
   },
   {
    "cross_month": null,
@@ -538,6 +560,7 @@
    "status": "WATCH",
    "reason": "oversold, RSI near its average",
    "bars": 293,
+   "tv12": 250248152.11363545,
    "backtest": {
     "signals": 38,
     "n24": 33,
@@ -551,7 +574,8 @@
     "p10_24": -0.4345124340075154,
     "lost30_24": 0.30303030303030304,
     "median36": 0.14529914297690527
-   }
+   },
+   "size_pct": 0.4
   },
   {
    "cross_month": "2026-07",
@@ -574,6 +598,7 @@
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-08",
    "bars": 324,
+   "tv12": 2100417231.667921,
    "backtest": {
     "signals": 50,
     "n24": 28,
@@ -587,7 +612,8 @@
     "p10_24": -0.45937500209547577,
     "lost30_24": 0.21428571428571427,
     "median36": 0.32678706311456984
-   }
+   },
+   "size_pct": 13.7
   },
   {
    "cross_month": "2026-07",
@@ -610,6 +636,7 @@
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-12",
    "bars": 485,
+   "tv12": 28010156587.930553,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -623,7 +650,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 73.8
   },
   {
    "cross_month": "2026-10",
@@ -646,6 +674,7 @@
    "status": "FAILED",
    "reason": "RSI closed back under its average in 2026-12",
    "bars": 147,
+   "tv12": 7908379996.241633,
    "backtest": {
     "signals": 29,
     "n24": 15,
@@ -659,7 +688,8 @@
     "p10_24": -0.05244167238825381,
     "lost30_24": 0.0,
     "median36": 0.8716765142160875
-   }
+   },
+   "size_pct": 31.2
   }
  ],
  "ranked": [
@@ -680,7 +710,8 @@
    "flags": [],
    "macd_state": "early",
    "rsi": 32.95,
-   "rsi_ma": 31.71
+   "rsi_ma": 31.71,
+   "size_pct": 38.0
   },
   {
    "rank": 2,
@@ -699,7 +730,8 @@
    "flags": [],
    "macd_state": "early",
    "rsi": 33.58,
-   "rsi_ma": 31.2
+   "rsi_ma": 31.2,
+   "size_pct": 32.4
   },
   {
    "rank": 3,
@@ -718,7 +750,8 @@
    "flags": [],
    "macd_state": "confirmed",
    "rsi": 37.93,
-   "rsi_ma": 35.79
+   "rsi_ma": 35.79,
+   "size_pct": 23.1
   },
   {
    "rank": 4,
@@ -739,7 +772,8 @@
    ],
    "macd_state": "confirmed",
    "rsi": 42.25,
-   "rsi_ma": 34.07
+   "rsi_ma": 34.07,
+   "size_pct": 36.7
   },
   {
    "rank": 5,
@@ -760,7 +794,8 @@
    ],
    "macd_state": "early",
    "rsi": 33.82,
-   "rsi_ma": 31.4
+   "rsi_ma": 31.4,
+   "size_pct": 7.7
   },
   {
    "rank": 6,
@@ -781,7 +816,8 @@
    ],
    "macd_state": "confirmed",
    "rsi": 33.59,
-   "rsi_ma": 32.8
+   "rsi_ma": 32.8,
+   "size_pct": 21.8
   },
   {
    "rank": 7,
@@ -802,7 +838,8 @@
    ],
    "macd_state": "early",
    "rsi": 28.94,
-   "rsi_ma": 27.53
+   "rsi_ma": 27.53,
+   "size_pct": 26.9
   },
   {
    "rank": 8,
@@ -821,7 +858,8 @@
    "flags": [],
    "macd_state": "early",
    "rsi": 35.8,
-   "rsi_ma": 36.93
+   "rsi_ma": 36.93,
+   "size_pct": 75.6
   },
   {
    "rank": 9,
@@ -840,7 +878,8 @@
    "flags": [],
    "macd_state": null,
    "rsi": 29.73,
-   "rsi_ma": 34.21
+   "rsi_ma": 34.21,
+   "size_pct": 41.7
   },
   {
    "rank": 10,
@@ -859,7 +898,8 @@
    "flags": [],
    "macd_state": "early",
    "rsi": 27.89,
-   "rsi_ma": 32.39
+   "rsi_ma": 32.39,
+   "size_pct": 63.9
   },
   {
    "rank": 11,
@@ -878,7 +918,8 @@
    "flags": [],
    "macd_state": null,
    "rsi": 34.07,
-   "rsi_ma": 38.84
+   "rsi_ma": 38.84,
+   "size_pct": 0.4
   },
   {
    "rank": 12,
@@ -897,9 +938,21 @@
    "flags": [],
    "macd_state": "early",
    "rsi": 31.67,
-   "rsi_ma": 36.62
+   "rsi_ma": 36.62,
+   "size_pct": 59.0
   }
  ],
+ "size": {
+  "cut": 0,
+  "verdict": "not proven: survivor-only data works against the filter",
+  "ref_month": {
+   "Thailand": "2026-12",
+   "US": "2026-12",
+   "Hong Kong": "2026-12"
+  },
+  "below": [],
+  "stale": []
+ },
  "plan": "Plan for long-term investors, from the backtest (trader/monthly_backtest.md): this is a homework list, not a proven edge. Buy a fresh ENTRY at the close, in equal small positions, and count signals from the same month as one bet. Hold 24 to 36 months. ADD is optional and small: over 36 months it did much worse than ENTRY. FAILED means stop adding, not sell (selling there cut the median 24-month return by 19 to 35 points). A fall of 30% from entry means review the business (debt, results, dilution), not a price stop: a -30% stop made results worse. One signal in ten lost 35% or more over 24 months (43% from 2015).",
  "note": "A scan is a list of charts that match a rule, not a list of stocks to buy."
 }
