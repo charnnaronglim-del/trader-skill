@@ -78,7 +78,7 @@ counts as finished only once every exchange from UTC-12 eastward has closed it.
 | status | meaning |
 | --- | --- |
 | `ENTRY` | RSI crossed up after being oversold, no retest yet |
-| `ADD` | the retest held: RSI pulled back to its average and stayed above |
+| `ADD` | the retest held: RSI pulled back to its average and stayed above. An optional, small second buy |
 | `WATCH` | oversold and RSI within 5 points under its average, or MACD turning up (when waiting for MACD, also a cross still waiting for it) |
 | `FAILED` | RSI closed back under its average after the cross: stop adding, do not sell on it |
 | `NONE` | nothing, a cross above the cross zone, or a cross older than 6 months (when waiting for MACD, also a cross MACD never confirmed) |
@@ -127,11 +127,20 @@ When the user types **Scanrsi**, do the whole job without asking anything:
 universe file. It also writes `trader/monthly_report.md` (`--report PATH`), the
 homework list: the buy signals in order of interest, the market record, the plan.
 
-**Order of interest** (from the backtest): ENTRY and ADD first (ADD did about as
-well), a `deep` cross first, then the lower the RSI at the cross (the result rose
-steadily as it fell), then the newer cross, then Thailand, US, Hong Kong. WATCH
-after, closest to its cross first. FAILED is left out. Each row shows the change
-since the entry price, so a signal that has already run is easy to see.
+**Order of interest**, using only the splits the backtest supports:
+1. Fresh signals first. A signal is `old` when its month (the ENTRY month, or
+   the ADD month for ADD) is more than 2 months before the last closed month,
+   and `ran` when the close is 15% or more above the entry price. Old and ran
+   signals go after every fresh one.
+2. ENTRY before ADD (ADD did much worse over 36 months).
+3. A `deep` cross (RSI under 35) before the rest. There is no finer order by RSI:
+   the data backs the deep split, not RSI 36 against 38.
+4. The newest signal, then Thailand, US, Hong Kong.
+5. WATCH after, closest to its cross first. FAILED is left out.
+
+`review` marks a close 30% or more below the entry price: check the business
+(debt, results, dilution, suspension) before anything else. Each row shows the
+signal month, its age, the ADD month and price, and the change since entry.
 
 ## Automatic monthly run
 
@@ -155,19 +164,32 @@ to `trader/monthly_backtest.json`, which Scanrsi reads for its history lines.
 The findings and their caveats are written up in `trader/monthly_backtest.md`:
 rerun the backtest and update that file when the rule changes.
 
-What the 2027-01 run found, and so the plan for a long-term investor:
+What the 2027-01 run found, after the critic review of 2027-01-02, and so the plan:
 
-- Buy while RSI is still low: requiring the cross under 40 raised the out-of-sample
-  median 24-month return from +8% to +13% (up 66% of the time) and helped in every
-  market and both periods; under 35 did better still on few signals. This is the
-  user's own reading of RSI (the crowd is still selling), and the data agreed.
-- Buying at the RSI cross matched or beat waiting for MACD, in both periods, so MACD is shown, not waited for.
-- ADD is a second buy about as good as the first under this rule.
+- It is a homework list, not a proven edge. From 2015 the default rule's
+  median 24-month return was +13% (66% up) against +10% for any month, but the
+  90% interval (+4% to +24%, resampling whole months) contains +10%, and the rule
+  was chosen partly on those years. Only signals logged from now on test it cleanly.
+- A deep cross (RSI under 35) is the one split the data backs: +34% (75% up,
+  interval +8% to +43%) against +11% for 35 to 40.
+- Signals from 2022 to 2024 lost to the market: -9% (47% up) against +3% for any
+  month. The good result from 2015 comes from 2015 to 2021.
+- The tail is heavy: from 2015, 21% of entries lost 30% or more in 24 months and
+  one in ten did worse than -43%. Keep positions small and equal, and count
+  signals from the same month as one bet.
+- Buying at the RSI cross matched or beat waiting for MACD, so MACD is shown, not waited for.
+- ADD is optional and small: +3% at 36 months against +27% for ENTRY.
 - Hold 24 to 36 months. FAILED is noise on a monthly chart: selling there cut the
-  median 24-month return by 19 to 35 points.
-- Before 2015 it did best in market-wide selloffs; from 2015 the worst run was Hong Kong in 2021 to 2024.
+  median 24-month return by 19 to 35 points. A -30% price stop made it worse too;
+  a 30% fall means review the business, not sell on price.
 - Trend, drawdown, breadth and index filters helped in one period and hurt in
   the other, so none is used.
+
+`backtest` prints, for each row, the signal months, the one-in-ten result
+(`p10 24m`), the share that lost 30% or more (`lost30`) and, for ENTRY rows, the
+month-resampled 90% interval. A company listed twice is counted once, and a
+return inside a run of 6 identical closes (a suspended stock) is kept at the last
+price and flagged.
 
 When quoting it, always add that the stocks are today's survivors, returns are
 price only (no dividends), and a backtest is a record, not a forecast.
@@ -234,6 +256,8 @@ It never touches `trader/watchlist.json`, so the day-trading skills are unaffect
 - Monthly bars move slowly: a signal stays valid for months, and so does a mistake.
 - Never print a P&L or a profit figure for the user, and never promise the setup works. The only
   return figures are the backtest's, always as a past record with its caveats, never as a forecast.
+- Never say the rule beats the market: the evidence does not establish it. Say what the deep split
+  did, that signals from 2022 lost to the market, and the one-in-ten loss, not only the median.
 
 ## Safety
 
