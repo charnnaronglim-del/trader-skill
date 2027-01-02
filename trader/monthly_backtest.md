@@ -23,7 +23,8 @@ The full Yahoo histories are cached in `trader/monthly_bars/`, which is git-igno
 - **Outcome:** the price change 12, 24 and 36 months later, and the worst close in the first 12 months.
 - **Baseline:** buying the same stocks at every month, 85,079 stock-months.
 - **Edge:** the median of each signal's 24-month return minus the median 24-month return of its own stock over all months. This separates good timing from picking good stocks.
-- **Periods:** in-sample before 2015, out-of-sample from 2015. A variant had to hold up in both periods.
+- **Periods:** in-sample before 2015, later data from 2015. A variant had to hold up in both periods, so the later period also helped choose the rule: it is not a clean out-of-sample test. The only clean test is signals logged from now on.
+- **Duplicates and suspensions:** a company listed twice (NASDAQ:KMB and NYSE:KMB) is counted once. A return that lands in a run of 6 or more identical monthly closes is a suspended stock: it is kept at the last traded price, since dropping it would drop mostly collapsed companies, and flagged `flat` in the JSON.
 
 ## The rule
 
@@ -36,7 +37,7 @@ The data supported the first two points. It did not support waiting for MACD.
 
 ## Results (ENTRY, 24 months; RSI under 30 within 6 months of the cross in every row)
 
-| RSI at the cross | MACD | In-sample n | Median | Edge | Out-of-sample n | Median | 90% interval | Up | Edge |
+| RSI at the cross | MACD | In-sample n | Median | Edge | From-2015 n | Median | 90% interval | Up | Edge |
 |---|---|---|---|---|---|---|---|---|---|
 | any (first version) | wait | 123 | +52% | +31 | 126 | +5% | -2 to +14 | 56% | +5 |
 | any | do not wait | 140 | +54% | +32 | 132 | +8% | +1 to +14 | 58% | +6 |
@@ -47,30 +48,37 @@ The data supported the first two points. It did not support waiting for MACD.
 | under 30 | do not wait | 18 | +97% | +64 | 4 | +21% | - | 75% | +17 |
 | Any month (baseline) | | 43,298 | +22% | 0 | 33,601 | +10% | | 59% | 0 |
 
-What the table shows:
+The 90% intervals resample whole signal months, because signals in the same month move together. For the default and deep rows, `monthly.py backtest` prints them; the other rows came from the earlier one-off run.
 
-1. **Buy while RSI is still low.** The lower RSI is at the cross, the better the result, in both periods.
-   - Under 40 is the first version that beats buying any stock at any month out-of-sample: +13% against +10%.
-   - Under 35 did better again, but on 24 out-of-sample signals.
-   - Under 30 fired 22 times in 50 years: too rare to use on a monthly chart.
-2. **Waiting for MACD did not help.** Buying at the RSI cross matched or beat waiting for MACD at every level. Waiting for a full MACD cross cut the number of signals in half, with no gain. The scan still shows the MACD state.
-3. **ADD is a fair second buy under this rule.** Out-of-sample it gave +17%, against +13% for ENTRY. In-sample it gave +61%, against +63%.
-4. **Uncertainty.** The 90% intervals come from a bootstrap. They overlap, so read the ranking as a direction supported by both periods, not as exact gaps.
+What the table shows, after the critic review of 2027-01-02 (`.omc/artifacts/ask/`):
 
-## By market, out-of-sample from 2015, new default
+1. **Only a deep cross is clearly better.** From 2015, the default rule's interval (+4% to +24%) contains the +10% of buying any month, so "under 40 beats any month" is not established. Split by depth:
 
-| Market | Entries with 24 months | Median 24 months | Any month | Up | Worst close in the first 12 months |
-|---|---|---|---|---|---|
-| Thailand | 28 | +9% | -3% | 61% | -13% |
-| US | 15 | +40% | +20% | 87% | -5% |
-| Hong Kong | 33 | +5% | 0% | 61% | -12% |
+   | From 2015, ENTRY | n | Median 24 months | Up | 90% interval | One in ten did worse than | Lost 30% or more |
+   |---|---|---|---|---|---|---|
+   | deep (RSI under 35 at the cross) | 24 | +34% | 75% | +8% to +43% | -37% | 17% |
+   | not deep (35 to 40) | 52 | +11% | 62% | -7% to +14% | -44% | 23% |
+   | any month | 33,601 | +10% | 59% | | -38% | 15% |
 
-The cross-zone limit helped every market. Against the first version:
-- **Thailand:** +9% against +8%.
-- **US:** +40% against +20%.
-- **Hong Kong:** +5% against -3%.
+   The finer order inside each group (RSI 36 against 38, say) has no support, so the ranking uses the two groups only.
+2. **The rule did badly from 2022.** Entries from 2015 to 2021: 31, median +40% (any month +13%), 94% up. Entries from 2022 to 2024: 45, median -9% (any month +3%), 47% up. The good result from 2015 comes from the 2015 to 2021 signals; recent signals lost to the market.
+3. **Signals come in clusters.** The 76 entries fall in 54 months; September 2024 alone had 10. Ten signals in one month are close to one bet, not ten.
+4. **Waiting for MACD did not help.** Buying at the RSI cross matched or beat waiting for MACD at every level. The scan still shows the MACD state.
+5. **ADD is weaker than ENTRY over the plan.** From 2015, ADD gave +17% at 24 months but +3% at 36 months (n 18, 56% up), against +27% for ENTRY (n 49). ADD is now optional and ranked after ENTRY.
+
+## By market, from 2015, new default
+
+| Market | Entries with 24 months | Median 24 months | Any month | Up | One in ten did worse than | Lost 30% or more |
+|---|---|---|---|---|---|---|
+| Thailand | 28 | +9% | -3% | 61% | -46% | 21% |
+| US | 15 | +40% | +20% | 87% | -5% | 0% |
+| Hong Kong | 33 | +5% | 0% | 61% | -43% | 30% |
 
 The samples are small, so read these as directions, not forecasts.
+
+## Losses: the tail behind the median
+
+From 2015, 16 of 76 entries (21%) lost 30% or more over 24 months, and 5 lost more than half: HKEX:2007 (Country Garden, -84%, then suspended), HKEX:17 (-77%), SET:BTS twice in 2024 (-67%, -63%), HKEX:1675 (-55%). A price stop did not help: selling at a 30% fall from entry left the median 36-month result at +24% against +27% for holding, and more entries ended 30% down, since many recovered after the stop. So the plan has no price stop. A 30% fall from entry marks the stock `review` in the ranked list: check whether the business itself broke (debt, results, dilution, suspension). Keep each position small and equal.
 
 ## Selling on FAILED
 
@@ -79,7 +87,9 @@ FAILED means RSI closed back under its average after the cross. Of the entries, 
 | Period | Hold 24 months | Sell on FAILED |
 |---|---|---|
 | in-sample | +63% (81% up) | +28% (66% up) |
-| out-of-sample | +13% (66% up) | -6% (42% up) |
+| from 2015 | +13% (66% up) | -6% (42% up) |
+
+The "sell" column is the return up to the FAILED month, a shorter holding than 24 months, with no reinvestment of the money.
 
 On a monthly chart, FAILED is noise, not a warning. In the plan it means "stop adding", not "sell".
 
@@ -94,10 +104,10 @@ Each of these helped in one period and hurt in the other, so none was adopted:
 
 ## Caveats
 
-- **Survivorship:** the stocks are listed and liquid today. Stocks that went to zero are missing, which flatters every row, the baseline too. Compare rows, not absolute returns.
+- **Survivorship and the study list:** the stocks are listed and liquid today, and stocks that went to zero are missing (HKEX:11 returned no data and dropped out). The list also mixes stocks picked by their RSI on 2026-12-29 with today's index members, and the two halves did very differently (from 2015, ENTRY up 44% of the time on the screener half, 82% on the added names). The result depends on the list: compare rows, not absolute returns. A fix needs point-in-time index membership with delisted stocks, which no source here has.
 - **Dividends:** these are price returns only. Dividends would add to every row, the most for Thai stocks.
-- **Prices:** the test buys at the month's close. No costs, taxes or currency effects are included.
-- **Sample size:** 76 out-of-sample entries under the new default, clustered in a few crisis years, such as 2009 and 2020. This is evidence, not proof.
+- **Prices:** the test buys at the month's close, known only once the month has closed; in practice the buy is the next month's open. No costs, taxes or currency effects are included, which matters for a Thai investor in US or Hong Kong stocks.
+- **Sample size:** 76 entries from 2015 under the new default, in 54 months, clustered in 2020 and 2024; in-sample, over half are from 2008 and 2009. This is evidence, not proof.
 - **Overlap:** in-sample signals from 2013 and 2014 have 24-month outcomes that run into the out-of-sample years.
 - **One-off analysis:** the variant table, the sell-on-FAILED test, the intervals and the rejected filters were run as one-off analysis on the same cached data. `monthly.py backtest` reproduces the default rows, and `--cross-zone 0` and `--macd-mode any` give the older rows.
 
