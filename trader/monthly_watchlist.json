@@ -18,7 +18,7 @@
   "cross_zone": 40.0,
   "deep_zone": 35.0
  },
- "scanned": 225,
+ "scanned": 218,
  "failed": [
   {
    "symbol": "NYSE:BMNR",
@@ -89,24 +89,20 @@
    "reason": "short history (22 months, need 36)"
   },
   {
-   "symbol": "HKEX:2432",
-   "reason": "short history (25 months, need 36)"
-  },
-  {
    "symbol": "HKEX:2650",
    "reason": "short history (15 months, need 36)"
   },
   {
-   "symbol": "HKEX:9606",
-   "reason": "short history (21 months, need 36)"
+   "symbol": "HKEX:2432",
+   "reason": "short history (25 months, need 36)"
   },
   {
    "symbol": "HKEX:2595",
    "reason": "short history (16 months, need 36)"
   },
   {
-   "symbol": "HKEX:325",
-   "reason": "short history (24 months, need 36)"
+   "symbol": "HKEX:9606",
+   "reason": "short history (21 months, need 36)"
   },
   {
    "symbol": "HKEX:6090",
@@ -118,7 +114,7 @@
   "ADD": 5,
   "WATCH": 5,
   "FAILED": 3,
-  "NONE": 187
+  "NONE": 181
  },
  "hits": [
   {
@@ -695,6 +691,154 @@
  "ranked": [
   {
    "rank": 1,
+   "symbol": "NYSE:ZTS",
+   "status": "ENTRY",
+   "deep": true,
+   "cross_month": "2026-11",
+   "cross_rsi": 32.48,
+   "signal_month": "2026-11",
+   "age": 1,
+   "entry_price": 81.35,
+   "add_month": null,
+   "add_price": null,
+   "last_close": 82.14,
+   "since_entry": 0.97,
+   "flags": [],
+   "macd_state": "early",
+   "rsi": 32.95,
+   "rsi_ma": 31.71,
+   "size_pct": 38.0
+  },
+  {
+   "rank": 2,
+   "symbol": "NASDAQ:FISV",
+   "status": "ADD",
+   "deep": true,
+   "cross_month": "2026-10",
+   "cross_rsi": 32.13,
+   "signal_month": "2026-12",
+   "age": 0,
+   "entry_price": 50.02,
+   "add_month": "2026-12",
+   "add_price": 47.99,
+   "last_close": 47.99,
+   "since_entry": -4.06,
+   "flags": [],
+   "macd_state": "early",
+   "rsi": 33.58,
+   "rsi_ma": 31.2,
+   "size_pct": 32.4
+  },
+  {
+   "rank": 3,
+   "symbol": "NYSE:STZ",
+   "status": "ADD",
+   "deep": false,
+   "cross_month": "2026-10",
+   "cross_rsi": 39.69,
+   "signal_month": "2026-12",
+   "age": 0,
+   "entry_price": 135.33,
+   "add_month": "2026-12",
+   "add_price": 127.32,
+   "last_close": 127.32,
+   "since_entry": -5.92,
+   "flags": [],
+   "macd_state": "confirmed",
+   "rsi": 37.93,
+   "rsi_ma": 35.79,
+   "size_pct": 23.1
+  },
+  {
+   "rank": 4,
+   "symbol": "NASDAQ:CHTR",
+   "status": "ENTRY",
+   "deep": false,
+   "cross_month": "2026-11",
+   "cross_rsi": 37.26,
+   "signal_month": "2026-11",
+   "age": 1,
+   "entry_price": 150.23,
+   "add_month": null,
+   "add_price": null,
+   "last_close": 177.66,
+   "since_entry": 18.26,
+   "flags": [
+    "ran"
+   ],
+   "macd_state": "confirmed",
+   "rsi": 42.25,
+   "rsi_ma": 34.07,
+   "size_pct": 36.7
+  },
+  {
+   "rank": 5,
+   "symbol": "NYSE:CAG",
+   "status": "ADD",
+   "deep": true,
+   "cross_month": "2026-07",
+   "cross_rsi": 30.81,
+   "signal_month": "2026-09",
+   "age": 3,
+   "entry_price": 14.51,
+   "add_month": "2026-09",
+   "add_price": 13.44,
+   "last_close": 13.45,
+   "since_entry": -7.31,
+   "flags": [
+    "old"
+   ],
+   "macd_state": "early",
+   "rsi": 33.82,
+   "rsi_ma": 31.4,
+   "size_pct": 7.7
+  },
+  {
+   "rank": 6,
+   "symbol": "SET:VGI",
+   "status": "ADD",
+   "deep": false,
+   "cross_month": "2026-07",
+   "cross_rsi": 35.05,
+   "signal_month": "2026-09",
+   "age": 3,
+   "entry_price": 1.0,
+   "add_month": "2026-09",
+   "add_price": 0.92,
+   "last_close": 0.89,
+   "since_entry": -11.0,
+   "flags": [
+    "old"
+   ],
+   "macd_state": "confirmed",
+   "rsi": 33.59,
+   "rsi_ma": 32.8,
+   "size_pct": 21.8
+  },
+  {
+   "rank": 7,
+   "symbol": "NYSE:GIS",
+   "status": "ADD",
+   "deep": false,
+   "cross_month": "2026-08",
+   "cross_rsi": 36.67,
+   "signal_month": "2026-09",
+   "age": 3,
+   "entry_price": 41.2,
+   "add_month": "2026-09",
+   "add_price": 32.16,
+   "last_close": 30.14,
+   "since_entry": -26.84,
+   "flags": [
+    "old"
+   ],
+   "macd_state": "early",
+   "rsi": 28.94,
+   "rsi_ma": 27.53,
+   "size_pct": 26.9
+  },
+  {
+   "rank": 8,
    "symbol": "NASDAQ:INTU",
    "status": "WATCH",
    "deep": false,
@@ -714,7 +858,27 @@
    "size_pct": 75.6
   },
   {
-   "rank": 2,
+   "rank": 9,
+   "symbol": "HKEX:1918",
+   "status": "WATCH",
+   "deep": false,
+   "cross_month": null,
+   "cross_rsi": null,
+   "signal_month": null,
+   "age": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "last_close": 0.25,
+   "since_entry": null,
+   "flags": [],
+   "macd_state": null,
+   "rsi": 29.73,
+   "rsi_ma": 34.21,
+   "size_pct": 41.7
+  },
+  {
+   "rank": 10,
    "symbol": "NYSE:NKE",
    "status": "WATCH",
    "deep": false,
@@ -734,7 +898,27 @@
    "size_pct": 63.9
   },
   {
-   "rank": 3,
+   "rank": 11,
+   "symbol": "HKEX:604",
+   "status": "WATCH",
+   "deep": false,
+   "cross_month": null,
+   "cross_rsi": null,
+   "signal_month": null,
+   "age": null,
+   "entry_price": null,
+   "add_month": null,
+   "add_price": null,
+   "last_close": 0.44,
+   "since_entry": null,
+   "flags": [],
+   "macd_state": null,
+   "rsi": 34.07,
+   "rsi_ma": 38.84,
+   "size_pct": 0.4
+  },
+  {
+   "rank": 12,
    "symbol": "NYSE:BSX",
    "status": "WATCH",
    "deep": false,
@@ -755,24 +939,14 @@
   }
  ],
  "size": {
-  "cut": 50.0,
+  "cut": 0,
   "verdict": "not proven: survivor-only data works against the filter",
   "ref_month": {
    "Thailand": "2026-12",
    "US": "2026-12",
    "Hong Kong": "2026-12"
   },
-  "below": [
-   "NASDAQ:CHTR",
-   "NYSE:ZTS",
-   "SET:VGI",
-   "NASDAQ:FISV",
-   "NYSE:CAG",
-   "NYSE:GIS",
-   "NYSE:STZ",
-   "HKEX:1918",
-   "HKEX:604"
-  ],
+  "below": [],
   "stale": []
  },
  "plan": "Plan for long-term investors, from the backtest (trader/monthly_backtest.md): this is a homework list, not a proven edge. Buy a fresh ENTRY at the close, in equal small positions, and count signals from the same month as one bet. Hold 24 to 36 months. ADD is optional and small: over 36 months it did much worse than ENTRY. FAILED means stop adding, not sell (selling there cut the median 24-month return by 19 to 35 points). A fall of 30% from entry means review the business (debt, results, dilution), not a price stop: a -30% stop made results worse. One signal in ten lost 35% or more over 24 months (43% from 2015).",
