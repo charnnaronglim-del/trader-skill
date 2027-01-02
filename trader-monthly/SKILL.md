@@ -48,6 +48,9 @@ Flags: `--rsi 14 --rsi-ma 14 --oversold 30 --lookback 6 --macd 12,26,9
 cross; any and confirmed wait for MACD as the first version did; cross-zone is the
 highest RSI the cross may come at, 0 = any), `--backtest PATH` (the saved
 backtest Scanrsi quotes, default `trader/monthly_backtest.json`),
+`--min-size-pct N` (Scanrsi keeps only the top N% of each market by 12-month
+traded value; default the cutoff the saved backtest proved, none so far, so 0 = off),
+`--size-deciles` (backtest only: ENTRY results by size decile, background),
 `--asof YYYY-MM` (use only months before that one), `--now "YYYY-MM-DD HH:MM"`
 (UTC, pins the clock), `--limit 300`, `--out PATH`, `--no-write`, `--json`,
 `--show N` (0 = all), `--show-failed`, `--offline DIR`. Exit 0 when the scan found an
@@ -126,6 +129,8 @@ When the user types **Scanrsi**, do the whole job without asking anything:
 `scanrsi` takes the same flags as `scan`; `--symbols` or `--input` replace the
 universe file. It also writes `trader/monthly_report.md` (`--report PATH`), the
 homework list: the buy signals in order of interest, the market record, the plan.
+Each signal carries a size column: its percentile within its market by 12-month
+traded value, against the saved backtest's latest reference month (`-` when unknown).
 
 **Order of interest**, using only the splits the backtest supports:
 1. Fresh signals first. A signal is `old` when its month (the ENTRY month, or
@@ -184,6 +189,13 @@ What the 2027-01 run found, after the critic review of 2027-01-02, and so the pl
   a 30% fall means review the business, not sell on price.
 - Trend, drawdown, breadth and index filters helped in one period and hurt in
   the other, so none is used.
+- Size (the 12-month traded value, as a percentile within its market that
+  month): a minimum is **not proven** (2027-01-02). From 2015 the top half did
+  much better (+31% against +10%; +9% against -26% in 2022 to 2024), but before
+  2015 it did slightly worse, too few signals were kept, and the interval of the
+  gap reaches below 0. Say "not proven: survivor-only data works against the
+  filter", never "size does not help". Scanrsi shows the size column and cuts
+  nothing unless the user asks for `--min-size-pct`.
 
 `backtest` prints, for each row, the signal months, the one-in-ten result
 (`p10 24m`), the share that lost 30% or more (`lost30`) and, for ENTRY rows, the
