@@ -27,6 +27,7 @@ import argparse
 import datetime
 import gzip
 import json
+import bisect
 import os
 import random
 import sys
@@ -196,7 +197,8 @@ def bucket_months(bars, asof=None, now_utc=None):
         if m in seen:
             raise MonthlyError("duplicate month %s" % m)
         seen.add(m)
-        out.append({"month": m, "close": float(b["c"])})
+        v = b.get("v")
+        out.append({"month": m, "close": float(b["c"]), "volume": None if v is None else float(v)})
     return out
 
 
@@ -395,7 +397,7 @@ def yahoo_get(path):
 
 
 def bars_from_yahoo(doc):
-    """Yahoo v8 chart JSON -> [{t, c}] (raw close, not adjclose)."""
+    """Yahoo v8 chart JSON -> [{t, c}] (raw close, not adjclose), plus v (volume) when Yahoo sends it."""
     res = ((doc.get("chart") or {}).get("result") or [None])[0]
     if not res:
         err = (doc.get("chart") or {}).get("error") or {}
@@ -406,22 +408,37 @@ def bars_from_yahoo(doc):
     t = res.get("timestamp") or []
     q = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
     c = q.get("close") or []
-    return [{"t": a, "c": b} for a, b in zip(t, c) if b is not None]
+    return _with_volume([{"t": a, "c": b} for a, b in zip(t, c)], q.get("volume"))
+
+
+def _with_volume(bars, vols):
+    """Attach volume by position, only when a volume list exists (a short or missing list never drops
+    a close), then drop the bars without a close."""
+    if vols:
+        for i, b in enumerate(bars):
+            if i < len(vols) and vols[i] is not None:
+                b["v"] = vols[i]
+    return [b for b in bars if b["c"] is not None]
 
 
 def bars_from_tv(doc):
-    """TradingView MCP get-ohlcv JSON (columns or rows), or a bare list of rows -> [{t, c}]."""
+    """TradingView MCP get-ohlcv JSON (columns or rows), or a bare list of rows -> [{t, c}], plus v
+    when the file carries volume."""
     bars = doc.get("bars") if isinstance(doc, dict) else doc
     if isinstance(bars, dict):
         t = bars.get("t") or bars.get("time") or []
         c = bars.get("c") or bars.get("close") or []
-        return [{"t": a, "c": b} for a, b in zip(t, c) if b is not None]
+        return _with_volume([{"t": a, "c": b} for a, b in zip(t, c)], bars.get("v") or bars.get("volume"))
     out = []
     for row in bars or []:
         t = row.get("t", row.get("time", row.get("timestamp")))
         c = row.get("c", row.get("close"))
         if t is not None and c is not None:
-            out.append({"t": t, "c": c})
+            b = {"t": t, "c": c}
+            v = row.get("v", row.get("volume"))
+            if v is not None:
+                b["v"] = v
+            out.append(b)
     return out
 
 
@@ -561,6 +578,23 @@ def outcome(closes, k):
     return out
 
 
+TV_WINDOW = 12   # months of traded value behind the size measure
+
+
+def traded12(closes, vols, k):
+    """Average monthly traded value (close x volume) over the TV_WINDOW months ending at k; None when
+    any of those months has no volume above 0. Looks back only."""
+    if k < TV_WINDOW - 1:
+        return None
+    tot = 0.0
+    for i in range(k - TV_WINDOW + 1, k + 1):
+        v = vols[i]
+        if v is None or v <= 0:
+            return None
+        tot += closes[i] * v
+    return tot / TV_WINDOW
+
+
 def features(closes, avg60, avg120, k):
     """Long-term trend at month k, known at its close: distance from the 60- and 120-month averages,
     the 10-year price change and the fall from the all-time closing high."""
@@ -581,6 +615,7 @@ def replay(months, params=None, symbol=""):
     p.update(params or {})
     closes = [m["close"] for m in months]
     lab = [m["month"] for m in months]
+    vols = [m.get("volume") for m in months]
     if len(closes) < p["min_history"]:
         return [], []
     r = rma_rsi(closes, p["rsi"])
@@ -592,7 +627,7 @@ def replay(months, params=None, symbol=""):
         cut = k + 1
         hit = {"symbol": symbol, "status": None, "reason": ""}
         decide(hit, lab[:cut], closes[:cut], r[:cut], ma[:cut], line[:cut], sig[:cut], hist[:cut], p)
-        base = {"symbol": symbol, "month": lab[k], "price": closes[k]}
+        base = {"symbol": symbol, "month": lab[k], "price": closes[k], "tv12": traded12(closes, vols, k)}
         base.update(outcome(closes, k))
         baseline.append(base)
         kinds = []
@@ -693,6 +728,162 @@ def backtest_report(signals, baseline, split=None):
         rows.append(row)
     return rows
 
+# ---------------------------------------------------------------- size
+
+SIZE_CUTS = (50, 25)     # the two cutoffs tested, fixed before the run: top 50% and top 25% of the market
+SIZE_GROUP_MIN = 10      # stocks a (market, month) group needs before a percentile means anything
+SIZE_MIN_N = 30          # kept ENTRY signals from the split year, with a 24-month outcome
+SIZE_MIN_PRE = 20        # kept ENTRY signals before the split year
+SIZE_MIN_2022 = 10       # kept ENTRY signals in 2022 to 2024
+SIZE_MIN_DROP = 10       # dropped ENTRY signals needed in each period for a median to compare with
+SIZE_BAD = ("2022-01", "2024-12")   # the stretch where the rule lost to the market
+SIZE_STALE = 3           # months the saved reference list may lag the scan before a warning
+SIZE_FAIL = "not proven: survivor-only data works against the filter"
+
+
+def market_name(symbol):
+    return MARKETS[market_rank(symbol)]
+
+
+def size_percentiles(baseline):
+    """Baseline rows -> {(market, month): sorted tv12 values}: the reference group each month."""
+    groups = {}
+    for b in baseline:
+        if b.get("tv12") is not None:
+            groups.setdefault((market_name(b["symbol"]), b["month"]), []).append(b["tv12"])
+    for v in groups.values():
+        v.sort()
+    return groups
+
+
+def pct_rank(value, ref):
+    """Percentile (0 to 100) of value among the sorted list ref, ties counted half; None when the value
+    is unknown or the group has fewer than SIZE_GROUP_MIN stocks."""
+    if value is None or not ref or len(ref) < SIZE_GROUP_MIN:
+        return None
+    below = bisect.bisect_left(ref, value)
+    equal = bisect.bisect_right(ref, value) - below
+    return round(100.0 * (below + 0.5 * equal) / len(ref), 1)
+
+
+def size_reference(groups):
+    """{(market, month): sorted list} -> {market: {"month", "tv12"}} for the latest month with a full group:
+    what Scanrsi ranks a live hit against."""
+    out = {}
+    for (market, month), v in groups.items():
+        if len(v) >= SIZE_GROUP_MIN and (market not in out or month > out[market]["month"]):
+            out[market] = {"month": month, "tv12": v}
+    return out
+
+
+def size_periods(split):
+    cut = "%04d-01" % split
+    return (("before %d" % split, lambda m: m < cut), ("from %d" % split, lambda m: m >= cut),
+            ("2022-24", lambda m: SIZE_BAD[0] <= m <= SIZE_BAD[1]))
+
+
+def sized_entries(signals):
+    return [x for x in signals if x["kind"] == "ENTRY" and x.get("size_pct") is not None and x.get("r24") is not None]
+
+
+def size_split(rows, cut):
+    """-> (kept, dropped): at or above the top-cut% line of its market that month, and below it."""
+    line = 100 - cut
+    return [x for x in rows if x["size_pct"] >= line], [x for x in rows if x["size_pct"] < line]
+
+
+def diff_ci(kept, dropped, h=24, n=1000, seed=7):
+    """90% interval of median(kept) - median(dropped), drawing whole signal months and taking the kept and
+    the dropped signals of each drawn month together. None under 5 months."""
+    by = {}
+    for side, rows in ((0, kept), (1, dropped)):
+        for x in rows:
+            if x.get("r%d" % h) is not None:
+                by.setdefault(x["month"], ([], []))[side].append(x["r%d" % h])
+    months = list(by.values())
+    if len(months) < 5:
+        return None
+    rnd = random.Random(seed)
+    diffs = []
+    for _ in range(n):
+        a, b = [], []
+        for _ in months:
+            g = rnd.choice(months)
+            a += g[0]
+            b += g[1]
+        if a and b:
+            diffs.append(_median(a) - _median(b))
+    if len(diffs) < n // 2:
+        return None
+    diffs.sort()
+    return [diffs[int(len(diffs) * 0.05)], diffs[int(len(diffs) * 0.95)]]
+
+
+def size_verdict(signals, split=2015):
+    """The five pre-registered criteria for each cutoff, on ENTRY signals with a known size and a 24-month
+    outcome, kept (at or above the cutoff) against dropped (below it)."""
+    rows = sized_entries(signals)
+    pre, post, bad = (name for name, _ in size_periods(split))
+    tests = []
+    for cut in SIZE_CUTS:
+        per = {}
+        for name, keep in size_periods(split):
+            k, d = size_split([x for x in rows if keep(x["month"])], cut)
+            per[name] = {"kept": k, "dropped": d, "n_kept": len(k), "n_dropped": len(d),
+                         "kept_median": _median([x["r24"] for x in k]),
+                         "dropped_median": _median([x["r24"] for x in d])}
+        ci = diff_ci(per[post]["kept"], per[post]["dropped"])
+
+        def beats(name, strict=True):
+            a, b = per[name]["kept_median"], per[name]["dropped_median"]
+            return a is not None and b is not None and (a > b if strict else a >= b)
+        checks = [
+            ("kept beats dropped before and from %d" % split, beats(pre) and beats(post)),
+            ("2022-24 kept at least dropped, %d+ kept" % SIZE_MIN_2022,
+             per[bad]["n_kept"] >= SIZE_MIN_2022 and beats(bad, strict=False)),
+            ("%d+ kept from %d and %d+ before" % (SIZE_MIN_N, split, SIZE_MIN_PRE),
+             per[post]["n_kept"] >= SIZE_MIN_N and per[pre]["n_kept"] >= SIZE_MIN_PRE),
+            ("%d+ dropped in every period" % SIZE_MIN_DROP, all(per[x]["n_dropped"] >= SIZE_MIN_DROP for x in per)),
+            ("90%% interval of the gap from %d above 0" % split, ci is not None and ci[0] > 0),
+        ]
+        tests.append({"cut": cut, "pass": all(ok for _, ok in checks),
+                      "checks": [{"criterion": c, "pass": ok} for c, ok in checks], "diff_ci24": ci,
+                      "periods": dict((name, dict((k, v) for k, v in per[name].items() if k not in ("kept", "dropped")))
+                                      for name in per)})
+    passed = [t for t in tests if t["pass"]]
+    chosen = max(passed, key=lambda t: t["periods"][post]["n_kept"])["cut"] if passed else None
+    return {"cuts": tests, "chosen": chosen, "signals": len(rows),
+            "verdict": "top %d%% passed" % chosen if chosen else SIZE_FAIL}
+
+
+def size_rows(signals, split=2015):
+    """Report rows: ENTRY signals with a known size, and kept / dropped at each cutoff, in each period."""
+    rows = sized_entries(signals)
+    out = []
+    for name, keep in size_periods(split):
+        sel = [x for x in rows if keep(x["month"])]
+        groups = [("ENTRY sized", sel)]
+        for cut in SIZE_CUTS:
+            k, d = size_split(sel, cut)
+            groups += [("ENTRY size top %d%%" % cut, k), ("ENTRY size rest %d%%" % cut, d)]
+        for label, g in groups:
+            row = summarize(g, "%s %s" % (label, name))
+            row["ci24"], row["period"] = month_ci(g), name
+            out.append(row)
+    return out
+
+
+def size_deciles(signals, split=2015):
+    """Background only, never used to choose: ENTRY results from the split year by size decile."""
+    cut = "%04d-01" % split
+    rows = [x for x in sized_entries(signals) if x["month"] >= cut]
+    out = []
+    for d in range(10):
+        g = [x for x in rows if d * 10 <= x["size_pct"] < (d + 1) * 10 or (d == 9 and x["size_pct"] == 100)]
+        out.append(summarize(g, "decile %d (%d-%d%%)" % (d + 1, d * 10, (d + 1) * 10)))
+    return out
+
+
 # ---------------------------------------------------------------- CLI
 
 def params_from(args):
@@ -710,8 +901,9 @@ def parse_now(text):
     return datetime.datetime.strptime(text, "%Y-%m-%d %H:%M")
 
 
-def run_scan(symbols_bars, params, asof, now_utc):
-    """{symbol: bars or MonthlyError} -> (hits, failed)."""
+def run_scan(symbols_bars, params, asof, now_utc, volume_bars=None):
+    """{symbol: bars or MonthlyError} -> (hits, failed). Each hit carries tv12, its 12-month traded value;
+    when its own bars have no volume (saved TradingView files), volume_bars(symbol) may supply Yahoo bars."""
     hits, failed = [], []
     for sym, bars in symbols_bars:
         if isinstance(bars, Exception):
@@ -724,12 +916,53 @@ def run_scan(symbols_bars, params, asof, now_utc):
             continue
         ex, _ = split_symbol(sym)
         hit = evaluate(months, params, sym, ex)
+        hit["tv12"] = last_traded12(months)
+        if hit["tv12"] is None and volume_bars and hit["status"] in ("ENTRY", "ADD", "WATCH", "FAILED"):
+            hit["tv12"] = volume_at(volume_bars(sym), asof, now_utc, hit.get("last_month"))
         if hit["status"] is None:
             failed.append({"symbol": sym, "reason": hit["reason"]})
         else:
             hits.append(hit)
     hits.sort(key=lambda h: (ORDER.index(h["status"]), market_rank(h["symbol"]), h["symbol"]))
     return hits, failed
+
+
+def last_traded12(months):
+    """tv12 at the last month, unrounded: the live measure must equal the backtest's for the same month."""
+    if not months:
+        return None
+    return (traded12([m["close"] for m in months], [m.get("volume") for m in months], len(months) - 1))
+
+
+def volume_at(bars, asof, now_utc, month):
+    """tv12 at the given month from another source's bars (Yahoo, for a TradingView-sourced stock)."""
+    if not bars or not month:
+        return None
+    try:
+        months = bucket_months(bars, asof, now_utc)
+    except MonthlyError:
+        return None
+    lab = [m["month"] for m in months]
+    if month not in lab:
+        return None
+    return last_traded12(months[:lab.index(month) + 1])
+
+
+def cache_volume(offline):
+    """volume_bars for run_scan: Yahoo bars from the folder cache (DEFAULT_CACHE). With --offline nothing
+    is fetched, and a stock not in the cache has no size."""
+    def get(sym):
+        y = to_yahoo(sym)
+        if not y:
+            return None
+        try:
+            if offline:
+                path = os.path.join(DEFAULT_CACHE, "yahoo-%s-1mo.json" % y)
+                return bars_from_yahoo(read_json(path)) if os.path.isfile(path) else None
+            return cached_bars(sym, DEFAULT_CACHE)
+        except (MonthlyError, ValueError, OSError):
+            return None
+    return get
 
 
 def gather(args):
@@ -774,15 +1007,30 @@ def cmd_scan(args):
     params = params_from(args)
     now = parse_now(args.now)
     pairs = gather(args)
-    hits, failed = run_scan(pairs, params, args.asof, now)
+    hits, failed = run_scan(pairs, params, args.asof, now, cache_volume(args.offline))
     counts = {k: sum(1 for h in hits if h["status"] == k) for k in ORDER}
     shown = [h for h in hits if h["status"] in ("ENTRY", "ADD", "WATCH") or (args.show_failed and h["status"] == "FAILED")]
     history = market_history(getattr(args, "backtest", None), params)
+    size = size_settings(getattr(args, "backtest", None), params)
+    cut = getattr(args, "min_size_pct", None)
+    if cut is not None and not 0 <= cut <= 100:
+        raise MonthlyError("--min-size-pct must be 0 to 100, not %g" % cut)
+    if cut is None:
+        cut = (size.get("test") or {}).get("chosen") or 0
+    ref = size.get("ref") or {}
     for h in shown:
         h["backtest"] = history.get(MARKETS[market_rank(h["symbol"])])
-    ranked = rank_hits(shown)
+        r = ref.get(market_name(h["symbol"]))
+        h["size_pct"] = pct_rank(h.get("tv12"), r["tv12"]) if r else None
+    below = [h for h in shown if cut and h["status"] != "FAILED" and h["size_pct"] is not None
+             and h["size_pct"] < 100 - cut]
+    ranked = rank_hits([h for h in shown if h not in below], size_cut=cut)
+    size_info = {"cut": cut, "verdict": (size.get("test") or {}).get("verdict"),
+                 "ref_month": dict((m, ref[m]["month"]) for m in ref), "below": [h["symbol"] for h in below],
+                 "stale": stale_markets(ref, args.asof or current_month(now))}
     doc = {"mode": "monthly", "as_of": args.asof or current_month(now), "params": params,
            "scanned": len(pairs), "failed": failed, "counts": counts, "hits": shown, "ranked": ranked,
+           "size": size_info,
            "plan": PLAN, "note": NOTE}
     if not args.no_write and args.cmd == "scanrsi" and args.report:
         write_report(args.report, doc, history)
@@ -800,6 +1048,7 @@ def cmd_scan(args):
         if args.cmd == "scanrsi":
             print_grouped(shown)
             print_ranked(ranked)
+            print_size(size_info)
             print_history(history, shown)
             print(PLAN)
         else:
@@ -832,7 +1081,7 @@ STALE_RUN = 0.15     # a close this far above the entry price: the move has alre
 REVIEW_FALL = -0.30  # a close this far below the entry price: review the business
 
 
-def rank_hits(shown):
+def rank_hits(shown, size_cut=0):
     """Buy signals in order of interest, as far as the backtest supports an order (trader/monthly_backtest.md):
     fresh signals before old ones or ones that already ran, ENTRY before ADD (ADD did much worse over 36
     months), a deep cross (RSI under 35) before the rest (the only split the data clearly backs), then the
@@ -862,13 +1111,45 @@ def rank_hits(shown):
             flags.append("old" if age is not None and age > STALE_AGE else "ran")
         if chg is not None and chg <= REVIEW_FALL:
             flags.append("review")
+        if size_cut and h.get("size_pct") is None:
+            flags.append("size?")
         out.append({"rank": i, "symbol": h["symbol"], "status": h["status"], "deep": bool(h.get("deep")),
                     "cross_month": h.get("cross_month"), "cross_rsi": h.get("cross_rsi"),
                     "signal_month": sig, "age": age, "entry_price": h.get("entry_price"),
                     "add_month": h.get("add_month"), "add_price": h.get("add_price"), "last_close": h.get("last_close"),
                     "since_entry": _num(chg * 100) if chg is not None else None, "flags": flags,
-                    "macd_state": h.get("macd_state"), "rsi": h.get("rsi"), "rsi_ma": h.get("rsi_ma")})
+                    "macd_state": h.get("macd_state"), "rsi": h.get("rsi"), "rsi_ma": h.get("rsi_ma"),
+                    "size_pct": h.get("size_pct")})
     return out
+
+
+def stale_markets(ref, as_of):
+    """Markets whose saved size reference month lags the last closed month by more than SIZE_STALE."""
+    last = month_index(as_of) - 1
+    return [m for m in MARKETS if m in ref and last - month_index(ref[m]["month"]) > SIZE_STALE]
+
+
+def size_lines(info):
+    """The size notes under the ranked list: the cutoff, who was left out, the reference month."""
+    if info["cut"]:
+        out = ["Size minimum: top %g%% of each market by 12-month traded value." % info["cut"]]
+        if info["below"]:
+            out.append("below size minimum: %s" % ", ".join(info["below"]))
+    else:
+        out = ["Size: percentile within its market by 12-month traded value, shown only; no minimum (%s)."
+               % (info["verdict"] or "no size test saved")]
+    if info["ref_month"]:
+        out.append("Size reference month: %s" % ", ".join("%s %s" % (m, info["ref_month"][m])
+                                                         for m in MARKETS if m in info["ref_month"]))
+    if info["stale"]:
+        out.append("warning: the size reference is more than %d months old for %s: rerun the backtest"
+                   % (SIZE_STALE, ", ".join(info["stale"])))
+    return out
+
+
+def print_size(info):
+    for line in size_lines(info):
+        print("  " + line)
 
 
 def print_ranked(ranked):
@@ -879,9 +1160,10 @@ def print_ranked(ranked):
         tag = r["status"] + (" deep" if r["deep"] else "")
         since = "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"]
         age = "-" if r["age"] is None else "%dmo" % r["age"]
-        line = "  %2d. %-16s %-10s signal %-7s %-6s RSI at cross %-5s entry %-9s now %-9s %-8s MACD %-9s %s" % (
+        line = "  %2d. %-16s %-10s signal %-7s %-6s RSI at cross %-5s entry %-9s now %-9s %-8s MACD %-9s size %-5s %s" % (
             r["rank"], r["symbol"], tag, fmt(r["signal_month"]), "(%s)" % age, fmt(r["cross_rsi"]),
-            fmt(r["entry_price"]), fmt(r["last_close"]), since, fmt(r["macd_state"]), " ".join(r["flags"]))
+            fmt(r["entry_price"]), fmt(r["last_close"]), since, fmt(r["macd_state"]),
+            "-" if r.get("size_pct") is None else "%d" % r["size_pct"], " ".join(r["flags"]))
         print(line.rstrip())
     print("  old: signal more than %d months ago; ran: %d%%+ above entry; review: %d%% or more below entry, "
           "check the business" % (STALE_AGE, STALE_RUN * 100, -REVIEW_FALL * 100))
@@ -893,22 +1175,26 @@ def write_report(path, doc, history):
          "Scanned %d stocks, %d failed: %s." % (doc["scanned"], len(doc["failed"]),
                                                ", ".join("%s %d" % (k, doc["counts"][k]) for k in ORDER)), "",
          "## Order of interest", "",
-         "| # | Symbol | Status | Signal month | Age | RSI at cross | Entry | Add | Now | Since entry | MACD | Flags |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "| # | Symbol | Status | Signal month | Age | RSI at cross | Entry | Add | Now | Since entry | MACD | Size | Flags |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in doc.get("ranked", []):
-        L.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             r["rank"], r["symbol"], r["status"] + (" deep" if r["deep"] else ""), fmt(r["signal_month"]),
             "-" if r["age"] is None else "%d mo" % r["age"], fmt(r["cross_rsi"]), fmt(r["entry_price"]),
             "-" if not r["add_month"] else "%s @ %s" % (r["add_month"], r["add_price"]), fmt(r["last_close"]),
             "-" if r["since_entry"] is None else "%+.1f%%" % r["since_entry"], fmt(r["macd_state"]),
-            " ".join(r["flags"]) or "-"))
+            "-" if r.get("size_pct") is None else "%d" % r["size_pct"], " ".join(r["flags"]) or "-"))
     if not doc.get("ranked"):
-        L.append("| - | no ENTRY, ADD or WATCH this month | | | | | | | | | | |")
+        L.append("| - | %s | | | | | | | | | | | |" % (
+            "every signal is below the size minimum" if (doc.get("size") or {}).get("below")
+            else "no ENTRY, ADD or WATCH this month"))
     L += ["", "Order: fresh signals first (old = more than %d months since the signal, ran = %d%%+ above entry), "
           "ENTRY before ADD, a deep cross (RSI under 35) first, then the newest, then Thailand, US, Hong Kong; "
           "WATCH after, closest to its cross first. review = %d%% or more below entry: check the business. "
           "Only the fresh/old, ENTRY/ADD and deep splits have backtest support." % (
               STALE_AGE, STALE_RUN * 100, -REVIEW_FALL * 100), ""]
+    if doc.get("size"):
+        L += size_lines(doc["size"]) + [""]
     if history:
         L += ["## Backtest of the same rule, out of sample", ""]
         for market in MARKETS:
@@ -951,18 +1237,40 @@ def print_grouped(shown):
         print("\ndeep: RSI was still under 35 at the cross, the strongest group in the backtest (few signals).")
 
 
-def market_history(path, params=None):
-    """{market: out-of-sample ENTRY row} from a saved backtest of the same rule, {} when there is none."""
+def saved_backtest(path, params=None, what="backtest lines"):
+    """A saved backtest of the same rule, or None (missing, broken, or run with other settings)."""
     if not path or not os.path.isfile(path):
-        return {}
+        return None
     try:
         doc = read_json(path)
     except (OSError, ValueError) as e:
         sys.stderr.write("monthly.py: ignoring %s: %s\n" % (path, e))
-        return {}
+        return None
     saved = doc.get("params") or {}
     if params and saved and any(saved.get(k) != params.get(k) for k in params if k in saved):
-        sys.stderr.write("monthly.py: %s was run with other settings, so no backtest lines\n" % path)
+        sys.stderr.write("monthly.py: %s was run with other settings, so no %s\n" % (path, what))
+        return None
+    return doc
+
+
+def size_settings(path, params=None):
+    """{"ref": {market: {month, tv12}}, "test": size_test} from a saved backtest of the same rule; {} when
+    there is none, so the size is unknown and nothing is cut."""
+    if path and not os.path.isfile(path):
+        sys.stderr.write("monthly.py: no backtest at %s, so size is unknown and nothing is cut\n" % path)
+        return {}
+    doc = saved_backtest(path, params, "size reference")
+    if not doc or not doc.get("size_ref"):
+        if doc is not None:
+            sys.stderr.write("monthly.py: %s has no size reference: rerun the backtest\n" % path)
+        return {}
+    return {"ref": doc["size_ref"], "test": doc.get("size_test") or {}}
+
+
+def market_history(path, params=None):
+    """{market: out-of-sample ENTRY row} from a saved backtest of the same rule, {} when there is none."""
+    doc = saved_backtest(path, params)
+    if not doc:
         return {}
     keep = ("signals", "n24", "median24", "win24", "edge24", "any_median24", "median_dd12", "group", "period",
             "p10_24", "lost30_24", "median36")
@@ -1039,9 +1347,16 @@ def cmd_backtest(args):
             failed.append({"symbol": sym, "reason": "short history (%d months)" % len(months)})
         signals += sg
         baseline += bl
+    groups = size_percentiles(baseline)
+    for x in signals:
+        x["size_pct"] = pct_rank(x.get("tv12"), groups.get((market_name(x["symbol"]), x["month"])))
     rows = backtest_report(signals, baseline, args.split)
+    size_test = size_verdict(signals, args.split) if args.split else None
+    if args.split:
+        rows += size_rows(signals, args.split)
     doc = {"params": params, "split": args.split, "stocks": len(syms) - len(failed), "failed": failed,
-           "report": rows, "signals": signals, "note": BACKTEST_NOTE}
+           "report": rows, "size_test": size_test, "size_ref": size_reference(groups),
+           "signals": signals, "note": BACKTEST_NOTE}
     out = args.out
     if out is None and not args.symbols and params == params_from(build_parser().parse_args(["backtest"])):
         out = DEFAULT_BACKTEST      # the file Scanrsi quotes: only the default rule on a universe
@@ -1063,10 +1378,35 @@ def cmd_backtest(args):
         ci = x.get("ci24")
         print("  %-28s %7d %6d %6d %8s %8s %8s %6s %8s %8s %7s %8s" % (
             x["group"], x["signals"], x["months"], x["stocks"], pct(x["median12"]), pct(x["median24"]),
-            pct(x["median36"]), share(x["win24"]), pct(x["edge24"]), pct(x["p10_24"]), share(x["lost30_24"]),
+            pct(x["median36"]), share(x["win24"]), pct(x.get("edge24")), pct(x["p10_24"]), share(x["lost30_24"]),
             "-" if not ci else "%s..%s" % (pct(ci[0]), pct(ci[1]))))
+    if size_test:
+        print_size_test(size_test, doc["size_ref"])
+    if args.size_deciles and args.split:
+        print("Size deciles from %d, background only, not used to choose:" % args.split)
+        for x in size_deciles(signals, args.split):
+            print("  %-22s %4d signals  median 24m %6s  up %4s" % (x["group"], x["n24"], pct(x["median24"]),
+                                                                  share(x["win24"])))
     print(BACKTEST_NOTE)
     return 0
+
+
+def print_size_test(t, ref):
+    print("Size test (ENTRY with a known size: %d; 12-month traded value, percentile within market and month):"
+          % t["signals"])
+    for c in t["cuts"]:
+        ci = c["diff_ci24"]
+        print("  top %d%%: %s; gap from the split year 90%% %s" % (
+            c["cut"], "PASS" if c["pass"] else "fail",
+            "-" if not ci else "%s..%s" % (pct(ci[0]), pct(ci[1]))))
+        for name, v in c["periods"].items():
+            print("    %-12s kept %3d median %6s | dropped %3d median %6s" % (
+                name, v["n_kept"], pct(v["kept_median"]), v["n_dropped"], pct(v["dropped_median"])))
+        for ch in c["checks"]:
+            print("    [%s] %s" % ("x" if ch["pass"] else " ", ch["criterion"]))
+    print("  verdict: %s" % t["verdict"])
+    print("  reference month: %s" % ", ".join("%s %s (%d stocks)" % (m, ref[m]["month"], len(ref[m]["tv12"]))
+                                              for m in MARKETS if m in ref))
 
 
 def build_parser():
@@ -1104,6 +1444,9 @@ def build_parser():
         p.add_argument("--show-failed", action="store_true")
         p.add_argument("--backtest", default=DEFAULT_BACKTEST, help="saved backtest JSON for the history lines")
         p.add_argument("--report", default=DEFAULT_REPORT, help="Markdown homework list (scanrsi only)")
+        p.add_argument("--min-size-pct", type=float, default=None,
+                       help="keep only the top N%% of each market by 12-month traded value (default: the cutoff "
+                            "the saved backtest proved, else 0 = off)")
 
     scan_args(sub.add_parser("scan"), None, 50)
     # one word: every match from the screener universe, grouped by status
@@ -1116,6 +1459,7 @@ def build_parser():
     b.add_argument("--limit", type=int, default=300)
     b.add_argument("--cache", default=DEFAULT_CACHE, help="folder of saved Yahoo files, filled as it goes")
     b.add_argument("--split", type=int, default=2015, help="out-of-sample from this year")
+    b.add_argument("--size-deciles", action="store_true", help="print ENTRY results by size decile (background)")
     b.add_argument("--out", help="JSON file for the report and every signal (default %s, written only by a "
                                   "universe run with the default rule)" % DEFAULT_BACKTEST)
     b.add_argument("--no-write", action="store_true")

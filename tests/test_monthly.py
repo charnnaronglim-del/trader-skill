@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 
 from _load import FIX, load
@@ -368,8 +369,23 @@ class Data(unittest.TestCase):
     def test_tradingview_rows_and_columns(self):
         rows = {"bars": [{"t": 1, "o": 1, "h": 1, "l": 1, "c": 5.0, "v": 1}]}
         cols = {"bars": {"t": [1], "c": [5.0]}}
-        self.assertEqual(m.bars_from_tv(rows), [{"t": 1, "c": 5.0}])
+        self.assertEqual(m.bars_from_tv(rows), [{"t": 1, "c": 5.0, "v": 1}])
         self.assertEqual(m.bars_from_tv(cols), [{"t": 1, "c": 5.0}])
+        self.assertEqual(m.bars_from_tv({"bars": {"t": [1, 2], "c": [5.0, 6.0], "v": [7, 8]}}),
+                         [{"t": 1, "c": 5.0, "v": 7}, {"t": 2, "c": 6.0, "v": 8}])
+
+    def test_yahoo_volume_is_kept_and_never_drops_a_close(self):
+        def doc(vol):
+            q = {"close": [10.0, None, 12.0]}
+            if vol is not None:
+                q["volume"] = vol
+            return {"chart": {"result": [{"timestamp": [1, 2, 3], "indicators": {"quote": [q]}}]}}
+        self.assertEqual(m.bars_from_yahoo(doc([5, 6, 7])), [{"t": 1, "c": 10.0, "v": 5}, {"t": 3, "c": 12.0, "v": 7}])
+        self.assertEqual(m.bars_from_yahoo(doc([5])), [{"t": 1, "c": 10.0, "v": 5}, {"t": 3, "c": 12.0}])
+        self.assertEqual(m.bars_from_yahoo(doc(None)), [{"t": 1, "c": 10.0}, {"t": 3, "c": 12.0}])
+        months = m.bucket_months([{"t": 1577880000, "c": 1.0, "v": 3}, {"t": 1580558400, "c": 2.0}],
+                                 now_utc=m.parse_now("2021-01-01 12:00"))
+        self.assertEqual([x["volume"] for x in months], [3.0, None])
 
     def test_universe_file_and_limit(self):
         d = tempfile.mkdtemp()
@@ -755,6 +771,246 @@ class Ranking(unittest.TestCase):
         self.assertIn("| 1 | SET:PTT | ENTRY |", md)
         self.assertIn("Homework for each name", md)
         self.assertEqual(read(out)["ranked"][0]["symbol"], "SET:PTT")
+
+
+class Size(unittest.TestCase):
+    def test_traded12_looks_back_only(self):
+        closes, vols = [float(i + 1) for i in range(30)], [10.0] * 30
+        self.assertIsNone(m.traded12(closes, vols, 10))                  # under 12 months
+        v = m.traded12(closes, vols, 20)
+        self.assertAlmostEqual(v, sum(c * 10 for c in closes[9:21]) / 12)
+        self.assertEqual(m.traded12(closes + [999.0] * 5, vols + [1e9] * 5, 20), v)   # later bars change nothing
+        self.assertIsNone(m.traded12(closes, vols[:15] + [0.0] + vols[16:], 20))      # a month without volume
+        self.assertIsNone(m.traded12(closes, vols[:15] + [None] + vols[16:], 20))
+
+    def test_replay_sets_tv12_on_every_row(self):
+        months = [{"month": "%04d-%02d" % (2000 + i // 12, i % 12 + 1), "close": 10.0 + (i % 7), "volume": 100.0}
+                  for i in range(80)]
+        sg, bl = m.replay(months)
+        self.assertTrue(all("tv12" in b for b in bl))
+        self.assertIsNotNone(bl[-1]["tv12"])
+        self.assertTrue(all("tv12" in x for x in sg))
+
+    def test_percentile_is_within_its_own_market_and_month(self):
+        base = []
+        for i in range(12):
+            base.append({"symbol": "SET:T%d" % i, "month": "2020-01", "tv12": float(i)})
+            base.append({"symbol": "NYSE:U%d" % i, "month": "2020-01", "tv12": 1000.0 + i})
+        base += [{"symbol": "HKEX:%d" % i, "month": "2020-01", "tv12": 5.0} for i in range(3)]    # too few
+        g = m.size_percentiles(base)
+        self.assertEqual(m.pct_rank(11.0, g[("Thailand", "2020-01")]), 95.8)    # top of Thailand
+        self.assertEqual(m.pct_rank(1000.0, g[("US", "2020-01")]), 4.2)         # bottom of the US
+        self.assertIsNone(m.pct_rank(5.0, g[("Hong Kong", "2020-01")]))        # group under 10
+        self.assertIsNone(m.pct_rank(None, g[("US", "2020-01")]))
+        ref = m.size_reference(g)
+        self.assertEqual(sorted(ref), ["Thailand", "US"])
+        self.assertEqual(ref["US"]["month"], "2020-01")
+        self.assertEqual(len(ref["US"]["tv12"]), 12)
+
+    @staticmethod
+    def sig(month, pct, r24):
+        return {"kind": "ENTRY", "symbol": "SET:X", "month": month, "size_pct": pct, "r24": r24}
+
+    def pool(self, kept_pre=0.5, drop_pre=0.2, kept_post=0.4, drop_post=0.1, kept_bad=0.1, drop_bad=-0.2,
+             n_pre=25, n_post=20, n_bad=12, drop_n=12):
+        """ENTRY signals, kept ones at size 80, dropped at size 20: months spread so the interval runs."""
+        out = []
+        for i in range(n_pre):
+            out.append(self.sig("20%02d-%02d" % (5 + i // 12, i % 12 + 1), 80, kept_pre + 0.001 * i))
+        for i in range(drop_n):
+            out.append(self.sig("20%02d-%02d" % (5 + i // 12, i % 12 + 1), 20, drop_pre))
+        for i in range(n_post):
+            out.append(self.sig("20%02d-%02d" % (15 + i // 12, i % 12 + 1), 80, kept_post + 0.001 * i))
+        for i in range(drop_n):
+            out.append(self.sig("20%02d-%02d" % (15 + i // 12, i % 12 + 1), 20, drop_post))
+        for i in range(n_bad):
+            out.append(self.sig("2023-%02d" % (i % 12 + 1), 80, kept_bad + 0.001 * i))
+        for i in range(drop_n):
+            out.append(self.sig("2023-%02d" % (i % 12 + 1), 20, drop_bad))
+        return out
+
+    def checks(self, signals):
+        t = m.size_verdict(signals)
+        return t, [c["pass"] for c in t["cuts"][0]["checks"]]
+
+    def test_verdict_passes_when_every_criterion_holds(self):
+        t, ok = self.checks(self.pool())
+        self.assertEqual(ok, [True] * 5)
+        self.assertTrue(t["cuts"][0]["pass"])
+        self.assertTrue(t["cuts"][1]["pass"])             # size 80 is inside the top 25% too
+        self.assertIn(t["chosen"], (50, 25))
+        self.assertEqual(t["verdict"], "top %d%% passed" % t["chosen"])
+
+    def test_each_criterion_can_fail_alone(self):
+        cases = [(dict(kept_pre=0.1), 0), (dict(kept_bad=-0.5), 1), (dict(n_pre=15), 2), (dict(drop_n=5), 3)]
+        for kw, idx in cases:
+            t, ok = self.checks(self.pool(**kw))
+            self.assertFalse(ok[idx], kw)
+            self.assertFalse(t["cuts"][0]["pass"], kw)
+        # the interval alone: kept beat dropped in every period, but swing so widely month to month
+        # that the 90% interval of the gap reaches below zero
+        noisy = self.pool(drop_post=-0.1, drop_bad=-0.7)
+        for x in noisy:
+            if x["month"] >= "2015-01" and x["size_pct"] == 80:
+                x["r24"] = 1.5 if int(x["month"][-2:]) % 2 else -0.9
+        t, ok = self.checks(noisy)
+        self.assertEqual(ok, [True, True, True, True, False])
+        self.assertEqual(t["verdict"], m.SIZE_FAIL)
+        self.assertIsNone(t["chosen"])
+
+    def test_both_pass_picks_the_cutoff_keeping_more(self):
+        sig = self.pool(n_post=45)
+        post = [x for x in sig if "2015-01" <= x["month"] < "2022-01" and x["size_pct"] == 80]
+        for x in post[::4]:
+            x["size_pct"] = 60        # in the top 50%, not the top 25%
+        t = m.size_verdict(sig)
+        self.assertEqual([c["pass"] for c in t["cuts"]], [True, True])
+        n = dict((c["cut"], c["periods"]["from 2015"]["n_kept"]) for c in t["cuts"])
+        self.assertGreater(n[50], n[25])
+        self.assertEqual(t["chosen"], 50)
+
+    def test_2022_tie_passes_and_few_kept_fails(self):
+        sig = self.pool()
+        for x in sig:
+            if x["month"].startswith("2023"):
+                x["r24"] = -0.2                      # kept and dropped exactly equal in 2022-24
+        t, ok = self.checks(sig)
+        per = t["cuts"][0]["periods"]["2022-24"]
+        self.assertEqual(per["kept_median"], per["dropped_median"])
+        self.assertTrue(ok[1])
+        _, ok = self.checks(self.pool(n_bad=9))
+        self.assertFalse(ok[1])
+
+    def test_live_measure_equals_the_backtest_measure(self):
+        months = [{"month": "%04d-%02d" % (2000 + i // 12, i % 12 + 1), "close": 10.3 + (i % 7) / 3.0,
+                   "volume": 1234.5 + i} for i in range(60)]
+        _, bl = m.replay(months)
+        self.assertEqual(m.last_traded12(months), bl[-1]["tv12"])
+        ref = sorted([bl[-1]["tv12"]] + [float(i) for i in range(19)])
+        self.assertEqual(m.pct_rank(m.last_traded12(months), ref), 97.5)
+
+    def test_unknown_size_is_flagged_only_with_a_cutoff(self):
+        h = {"status": "ENTRY", "symbol": "SET:X", "entry_month": "2026-11", "last_month": "2026-12",
+             "entry_price": 10.0, "last_close": 10.0, "deep": True, "size_pct": None}
+        self.assertIn("size?", m.rank_hits([h], size_cut=50)[0]["flags"])
+        self.assertNotIn("size?", m.rank_hits([h])[0]["flags"])
+
+    def test_missing_backtest_and_bad_cutoff(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(m.size_settings("/no/such/file.json"), {})
+        self.assertIn("nothing is cut", err.getvalue())
+        code, _, err, _ = self.scan("", ["--min-size-pct", "-10"])
+        self.assertEqual(code, 1)
+        self.assertIn("0 to 100", err)
+
+    def test_diff_ci_is_seeded_and_needs_five_months(self):
+        kept = [self.sig("2016-%02d" % (i + 1), 80, 0.3 + 0.01 * i) for i in range(8)]
+        drop = [self.sig("2016-%02d" % (i + 1), 20, 0.1) for i in range(8)]
+        a, b = m.diff_ci(kept, drop), m.diff_ci(kept, drop)
+        self.assertEqual(a, b)
+        self.assertGreater(a[0], 0)
+        self.assertIsNone(m.diff_ci(kept[:4], drop[:4]))
+
+    def test_size_rows_labels(self):
+        rows = m.size_rows(self.pool())
+        labels = [r["group"] for r in rows]
+        for p in ("before 2015", "from 2015", "2022-24"):
+            for g in ("ENTRY sized", "ENTRY size top 50%", "ENTRY size rest 50%", "ENTRY size top 25%",
+                      "ENTRY size rest 25%"):
+                self.assertIn("%s %s" % (g, p), labels)
+
+    def scan(self, backtest, extra=()):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "w.json")
+        code, text, err = run(["scanrsi", "--backtest", backtest, "--report", "", "--symbols", "SET:PTT",
+                               "--offline", HERE, "--asof", "2009-06", "--oversold", "40", "--cross-zone", "0",
+                               "--out", out] + list(extra))
+        return code, text, err, (read(out) if os.path.exists(out) else None)
+
+    def saved(self, chosen, tv12s, params=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "bt.json")
+        p = params or dict(m.DEFAULTS, oversold=40.0, cross_zone=None)
+        with open(path, "w") as fh:
+            json.dump({"params": p, "report": [], "size_test": {"chosen": chosen, "verdict": "x"},
+                       "size_ref": {"Thailand": {"month": "2009-05", "tv12": sorted(tv12s)}}}, fh)
+        return path
+
+    def test_scanrsi_without_a_size_reference_keeps_everything(self):
+        code, text, err, doc = self.scan("")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(doc["hits"][0]["size_pct"])
+        self.assertEqual(doc["ranked"][0]["symbol"], "SET:PTT")
+        self.assertEqual(doc["size"]["cut"], 0)
+
+    def test_scanrsi_cuts_below_a_proven_minimum(self):
+        path = self.saved(50, [1e15 + i for i in range(20)])     # every reference stock is far bigger
+        code, text, err, doc = self.scan(path)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(doc["size"]["cut"], 50)
+        self.assertEqual(doc["size"]["below"], ["SET:PTT"])
+        self.assertEqual(doc["ranked"], [])
+        self.assertIn("below size minimum: SET:PTT", text)
+        self.assertNotIn("months old", text)                      # 2009-05 is the month before the scan
+        self.assertEqual(m.stale_markets({"US": {"month": "2009-01"}}, "2009-06"), ["US"])
+        self.assertEqual(m.stale_markets({"US": {"month": "2009-02"}}, "2009-06"), [])
+        code, text, err, doc0 = self.scan(path, ["--min-size-pct", "0"])
+        self.assertEqual([r["symbol"] for r in doc0["ranked"]], ["SET:PTT"])
+        self.assertEqual(doc0["size"]["below"], [])
+
+    def test_min_size_zero_matches_the_order_without_the_feature(self):
+        _, _, _, plain = self.scan("")
+        _, _, _, off = self.scan(self.saved(50, [1e15 + i for i in range(20)]), ["--min-size-pct", "0"])
+        key = lambda d: [(r["symbol"], r["status"], r["flags"]) for r in d["ranked"]]
+        self.assertEqual(key(plain), key(off))
+
+    def test_size_settings_guard(self):
+        self.assertEqual(m.size_settings(""), {})
+        other = self.saved(50, [1.0] * 20, dict(m.DEFAULTS, oversold=25.0))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(m.size_settings(other, dict(m.DEFAULTS, oversold=40.0, cross_zone=None)), {})
+        self.assertIn("other settings", err.getvalue())
+        good = self.saved(25, [1.0] * 20)
+        got = m.size_settings(good, dict(m.DEFAULTS, oversold=40.0, cross_zone=None))
+        self.assertEqual(got["test"]["chosen"], 25)
+
+    def test_tradingview_hit_takes_volume_from_the_yahoo_cache(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        months = ["%04d-%02d" % (2000 + i // 12, i % 12 + 1) for i in range(40)]
+        ts = [int(time.mktime(time.strptime(x + "-15", "%Y-%m-%d"))) for x in months]
+        closes = [10.0 + (i % 5) for i in range(40)]
+        ydoc = {"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [{"close": closes,
+                                                                                  "volume": [50.0] * 40}]}}]}}
+        with open(os.path.join(d, "yahoo-PTT.BK-1mo.json"), "w") as fh:
+            json.dump(ydoc, fh)
+        old = m.DEFAULT_CACHE
+        m.DEFAULT_CACHE = d
+        self.addCleanup(setattr, m, "DEFAULT_CACHE", old)
+        get = m.cache_volume(offline=True)
+        tv_bars = [{"t": t, "c": c} for t, c in zip(ts, closes)]          # TradingView: no volume
+        got = m.volume_at(get("SET:PTT"), None, m.parse_now("2004-01-01 12:00"), "2002-06")
+        lab = months.index("2002-06")
+        self.assertAlmostEqual(got, sum(closes[i] * 50.0 for i in range(lab - 11, lab + 1)) / 12)
+        self.assertIsNone(m.cache_volume(offline=True)("SET:NOPE"))
+        calls = []
+        spy = lambda sym: calls.append(sym) or get(sym)
+        real = m.evaluate
+        self.addCleanup(setattr, m, "evaluate", real)
+        for status in ("WATCH", "NONE"):
+            m.evaluate = lambda months, p, sym, ex, status=status: dict(
+                real(months, p, sym, ex), status=status, last_month="2002-06")
+            del calls[:]
+            hits, _ = m.run_scan([("SET:PTT", tv_bars)], dict(m.DEFAULTS, min_history=24), None,
+                                 m.parse_now("2003-05-01 12:00"), spy)
+            if status == "WATCH":
+                self.assertEqual(calls, ["SET:PTT"])
+                self.assertAlmostEqual(hits[0]["tv12"], got)
+            else:                                    # NONE is never shown, so no volume is looked up
+                self.assertEqual(calls, [])
+                self.assertIsNone(hits[0]["tv12"])
 
 
 if __name__ == "__main__":
